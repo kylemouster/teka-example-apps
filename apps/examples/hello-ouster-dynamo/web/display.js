@@ -1455,7 +1455,6 @@
     var ptyWs = null;
     var ptyReconnectTimer = null;
     var ptyReconnectAttempt = 0;
-    var ptyWantConnected = true;
 
     function showConsoleError(msg) {
         window.showInlineError('console-error', msg || '');
@@ -1527,7 +1526,6 @@
     }
 
     function schedulePtyReconnect(reason) {
-        if (!ptyWantConnected) return;
         clearPtyReconnect();
         var attempt = ptyReconnectAttempt;
         ptyReconnectAttempt = attempt + 1;
@@ -1547,26 +1545,11 @@
         }, delay);
     }
 
-    function closePty() {
-        clearPtyReconnect();
-        if (!ptyWs) return;
-        try {
-            ptyWs.onopen = null;
-            ptyWs.onmessage = null;
-            ptyWs.onerror = null;
-            ptyWs.onclose = null;
-            ptyWs.close();
-        } catch (_) {}
-        ptyWs = null;
-        setReconnectUi(false);
-    }
-
     function connectPty() {
         if (typeof Terminal === 'undefined' || typeof FitAddon === 'undefined') {
             showConsoleError('Terminal library failed to load');
             return;
         }
-        ptyWantConnected = true;
         showConsoleError('');
         // Close any prior socket without cancelling the reconnect we may schedule later.
         if (ptyWs) {
@@ -1656,10 +1639,6 @@
 
         ptyWs.onclose = function () {
             ptyWs = null;
-            if (!ptyWantConnected) {
-                setReconnectUi(false);
-                return;
-            }
             schedulePtyReconnect('Console disconnected');
         };
     }
