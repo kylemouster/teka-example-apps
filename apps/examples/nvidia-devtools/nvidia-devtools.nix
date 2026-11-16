@@ -17,7 +17,17 @@ let
         nvidia-jetpack = pkgs.nvidia-jetpack;
       }
     else if !isCross then
-      cuda.nsight_compute
+      cuda.nsight_compute.overrideAttrs (old: {
+        # The device runs profiling CLIs; host GUIs run on the workstation.
+        postFixup =
+          (old.postFixup or "")
+          + ''
+            rm -rf "$out/bin/host" "$out/bin/ncu-ui"
+          ''
+          + lib.optionalString (!isAarch64) ''
+            rm -rf "$out/bin/target/linux-desktop-t210-a64"
+          '';
+      })
     else
       null;
 
@@ -27,7 +37,19 @@ let
         nvidia-jetpack = pkgs.nvidia-jetpack;
       }
     else if !isCross then
-      cuda.nsight_systems
+      cuda.nsight_systems.overrideAttrs (old: {
+        postFixup =
+          (old.postFixup or "")
+          + ''
+            rm -rf "$out"/host-linux-* "$out/bin/nsys-ui"
+          ''
+          + lib.optionalString (!isAarch64) ''
+            # Offline documentation does not need browser debugging source maps.
+            find "$out/documentation" -type f -name '*.map' -delete
+            # Nix normalizes source mtimes, invalidating vendor timestamp caches.
+            find "$out/target-linux-x64/python" -type d -name __pycache__ -prune -exec rm -rf {} +
+          '';
+      })
     else
       null;
 
