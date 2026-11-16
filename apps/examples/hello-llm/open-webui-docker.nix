@@ -65,8 +65,22 @@ stdenv.mkDerivation {
 
     # hello-llm sets BYPASS_EMBEDDING_AND_RETRIEVAL; drop baked HF/cache payloads.
     rm -rf "$out/app/backend/data/cache"
+    # Intermediate/coverage inspection tools are not needed for GCC/JIT compilation.
+    rm -f "$out"/usr/bin/*lto-dump* "$out"/usr/bin/*gcov*
     find "$out" -type d -name __pycache__ -prune -exec rm -rf {} +
     find "$out" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+
+    # Browser debugging source maps are not needed by the production frontend.
+    find "$out/app/build" -type f -name '*.map' -delete
+
+    # Both OpenCV wheels bundle identical libraries; retain paths for either wheel.
+    sitePackages="$out/usr/local/lib/python3.11/site-packages"
+    for library in "$sitePackages"/opencv_python_headless.libs/*; do
+      libraryName=$(basename "$library")
+      if cmp -s "$library" "$sitePackages/opencv_python.libs/$libraryName"; then
+        ln -sfn "../opencv_python.libs/$libraryName" "$library"
+      fi
+    done
 
     runHook postInstall
   '';

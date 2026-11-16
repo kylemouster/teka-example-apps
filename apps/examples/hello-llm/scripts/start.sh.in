@@ -68,8 +68,6 @@ echo "hello-llm: warming @modelTag@" >&2
 printf '%s\n' 'Say hi in one word.' | @ollamaBin@ run '@modelTag@' >/dev/null || true
 
 export OLLAMA_BASE_URL="http://127.0.0.1:@ollamaPort@"
-export DATA_DIR="$webui_data"
-export WEBUI_SECRET_KEY_FILE="$state/.webui_secret_key"
 export ENV=prod
 # Non-default Open WebUI settings only (v0.9.5 defaults: DDGS_BACKEND=auto, WEB_SEARCH_TRUST_ENV=true, …).
 export ENABLE_WEB_SEARCH=true

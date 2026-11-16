@@ -37,7 +37,6 @@ let
       openWebUi = pkgs.callPackage ./open-webui-docker.nix { };
       binPath = lib.makeBinPath [
         pkgs.coreutils
-        pkgs.curl
         pkgs.gnugrep
       ];
       isAarch64 = lib.boolToString isAarch64;
