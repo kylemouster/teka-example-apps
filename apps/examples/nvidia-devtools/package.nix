@@ -83,7 +83,10 @@ let
 in
 teka.lib.mkAppImage {
   services.main = {
-    program = teka.lib.buildRustApp { srcDir = ./.; };
+    program = teka.lib.buildRustApp {
+      srcDir = ./.;
+      static = false;
+    };
     runtime.managed = true;
     runtime.network = "host";
     runtime.gpu = "cuda";

@@ -62,6 +62,7 @@ let
 
   program = teka.lib.buildRustApp {
     srcDir = src;
+    static = false;
     nativeBuildInputs = [ pkgs.buildPackages.pkg-config ];
     buildInputs = [
       pkgs.gst_all_1.gstreamer
