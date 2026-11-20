@@ -18,18 +18,12 @@ from ouster.sdk.viz import SimpleViz
 from source_config import (
     FrameSetSourceType,
     SourceConfigWatch,
-    SourceDefaults,
     load as load_source_config,
     load_record_runtime,
     set_runtime_status,
     wait_for_source_config_change,
 )
 from viz_utils import TekaDisplayBridge, PointCloudViz, VizPid
-
-SOURCE_DEFAULTS = SourceDefaults(
-    config_path="/var/lib/hello-ouster-world/source-config.json",
-    runtime_status_path="/run/hello-ouster-world/source-runtime.json",
-)
 
 _record_runtime_cache: Optional[dict] = None
 _record_runtime_mtime: Optional[int] = None
@@ -396,8 +390,8 @@ if __name__ == "__main__":
                 print(f"hello-ouster-world: leaving incomplete recording unavailable: {record_path}", flush=True)
             else:
                 _mark_record_writer(record_path, "closed")
-        config_watch = SourceConfigWatch(defaults=SOURCE_DEFAULTS)
-        src_config = load_source_config(defaults=SOURCE_DEFAULTS)
+        config_watch = SourceConfigWatch()
+        src_config = load_source_config(defaults=config_watch.defaults)
         config_error = src_config.get("config_error")
         if config_error:
             set_runtime_status("configuration_error", config_error)

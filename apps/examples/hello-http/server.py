@@ -1,3 +1,4 @@
+import argparse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 _BODY = (
@@ -31,4 +32,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(_BODY)))
         self.end_headers()
 
-HTTPServer(("0.0.0.0", @port@), Handler).serve_forever()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run the Hello HTTP demo server.")
+    parser.add_argument("port", type=int, help="TCP port to listen on")
+    args = parser.parse_args()
+    HTTPServer(("0.0.0.0", args.port), Handler).serve_forever()
