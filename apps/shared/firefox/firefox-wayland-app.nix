@@ -4,7 +4,10 @@
   imports,
   lib,
   stdenv,
-  firefox-bin,
+  wrapFirefox,
+  firefox-bin-unwrapped,
+  ffmpeg_8-headless,
+  ffmpeg_9-headless,
   bash,
   replaceVarsWith,
   writeText,
@@ -20,6 +23,15 @@
 teka.lib.mkAppImage (
   { config, ... }:
   let
+    # PipeWire also uses headless FFmpeg. Keep Firefox's versioned ABI selection.
+    firefox-bin =
+      (wrapFirefox.override {
+        ffmpeg_8 = ffmpeg_8-headless;
+        ffmpeg_9 = ffmpeg_9-headless;
+      })
+        firefox-bin-unwrapped
+        { pname = "firefox-bin"; };
+
     name = teka.appId;
     display = teka.lib.wayland;
     inherit (display) fontsConf;
