@@ -31,7 +31,6 @@ pkgs.callPackage ./viewer.nix {
   inherit teka;
   src = ./.;
   envPrefix = "HELLO_OUSTER_WORLD";
-  extraBuildInputs = [ pkgs.gst_all_1.gst-plugins-good ];
   extraEnvironment.TEKA_SENSORS_APP_ID = "sensors";
   swayReplacements = { inherit ousterLogo statusBarCmd; };
   cursorPath = "${hiddenCursorIcons}/share/icons";

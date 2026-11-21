@@ -5,7 +5,6 @@
   envPrefix,
   extraPythonFiles ? [ ],
   extraPythonPath ? [ ],
-  extraBuildInputs ? [ ],
   extraEnvironment ? { },
   extraBindPaths ? [ ],
   swayReplacements ? { },
@@ -50,13 +49,19 @@ let
     ouster-sdk
   ]);
 
+  # The software fallback only needs jpegenc from gst-plugins-good.
+  jpegPlugin = pkgs.runCommand "teka-gstreamer-jpeg" { } ''
+    install -Dm755 ${lib.getLib pkgs.gst_all_1.gst-plugins-good}/lib/gstreamer-1.0/libgstjpeg.so \
+      "$out/lib/gstreamer-1.0/libgstjpeg.so"
+  '';
+
   # The NVIDIA userspace provides nvvidconv and nvjpegenc through the GPU profile.
   gstPluginSystemPath = lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" (
     with pkgs.gst_all_1;
     [
       gstreamer
       gst-plugins-base
-      gst-plugins-good
+      jpegPlugin
     ]
   );
 
@@ -65,11 +70,9 @@ let
     static = false;
     nativeBuildInputs = [ pkgs.buildPackages.pkg-config ];
     buildInputs = [
+      jpegPlugin
       pkgs.gst_all_1.gstreamer
       pkgs.gst_all_1.gst-plugins-base
-    ]
-    ++ extraBuildInputs
-    ++ [
       pkgs.glib
       pkgs.wayland
     ];
