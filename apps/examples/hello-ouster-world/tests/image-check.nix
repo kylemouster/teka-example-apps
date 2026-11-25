@@ -48,7 +48,7 @@ in
 
   ${pkgs.erofs-utils}/bin/dump.erofs --offset="$root_offset" --ls --path=/nix/store "$raw" >image-store
   grep -qE -- '-cage-(aarch64-unknown-linux-gnu-)?[0-9]' image-store
-  if grep -qE -- '-(sway(-unwrapped)?|swaybg)-' image-store; then
+  if grep -qE -- '-(sway(-unwrapped)?|swaybg|libdecor|gtk\+3)-' image-store; then
     exit 1
   fi
 

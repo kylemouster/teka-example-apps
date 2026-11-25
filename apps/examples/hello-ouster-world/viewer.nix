@@ -11,6 +11,7 @@
   cursorPath ? null,
   waitingLogo ? null,
   splitDisplay ? false,
+  useKioskGlfw ? false,
   pkgs,
   lib,
   stdenv,
@@ -46,7 +47,7 @@ let
   };
   pythonPath = "${pythonSrc}" + lib.concatMapStrings (dir: ":${pythonSrc}/${dir}") extraPythonPath;
 
-  ouster-sdk = python3Packages.ouster-sdk;
+  ouster-sdk = if useKioskGlfw then python3Packages.ouster-sdk-kiosk else python3Packages.ouster-sdk;
 
   pythonEnv = python3Packages.python.withPackages (_: [
     ouster-sdk
@@ -176,14 +177,16 @@ let
 
   inherit (display) fontsConf;
 
-  clientLd = lib.makeLibraryPath [
-    vulkan-loader
-    wayland
-    glfw
-    libxkbcommon
-    libdecor
-    stdenv.cc.cc.lib
-  ];
+  clientLd = lib.makeLibraryPath (
+    [
+      vulkan-loader
+      wayland
+      (if useKioskGlfw then pkgs.glfw-kiosk else glfw)
+      libxkbcommon
+      stdenv.cc.cc.lib
+    ]
+    ++ lib.optional (!useKioskGlfw) libdecor
+  );
 
   swayStartup = replaceVarsWith {
     name = "${name}-sway-startup";

@@ -27,6 +27,7 @@ pkgs.callPackage ./viewer.nix {
   src = ./.;
   envPrefix = "HELLO_OUSTER_WORLD";
   splitDisplay = true;
+  useKioskGlfw = true;
   extraEnvironment.TEKA_SENSORS_APP_ID = "sensors";
   waitingLogo = ousterLogo;
   cursorPath = "${hiddenCursorIcons}/share/icons";
