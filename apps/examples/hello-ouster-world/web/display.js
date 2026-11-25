@@ -208,6 +208,8 @@
         else if (state === 'no_sensors') { title = 'No sensors detected'; chip = ['No sensors', 'state']; }
         else if (state === 'selection_required') { title = 'Select a sensor'; chip = ['Select sensor', 'state']; }
         else if (state === 'discovering') { title = 'Scanning for sensors'; chip = ['Scanning', 'state']; }
+        else if (state === 'starting') { title = 'Preparing selected source'; }
+        else if (state === 'opening_osf') { title = 'Opening recording'; chip = ['Opening', 'state']; }
         else if (state === 'configuring') { title = 'Auto-configuring sensor'; chip = ['Configuring', 'state']; }
         else if (state === 'configuration_error' || state === 'error') { title = 'Source error'; chip = ['Error', 'ro']; }
         else if (receiving) { title = 'Receiving frames'; chip = [state === 'playing_osf' ? 'Playing' : 'Streaming', 'usage']; }

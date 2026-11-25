@@ -6,6 +6,7 @@ from __future__ import annotations
 import atexit
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -149,9 +150,11 @@ def _configure_sensor_with_retry(hostname: str, config_watch: SourceConfigWatch)
         if config_watch.reload_requested():
             raise SourceConfigChanged
         try:
-            _configure_sensor(hostname)
+            _configure_sensor_process(hostname, config_watch, deadline)
             return
         except RuntimeError as exc:
+            if config_watch.reload_requested():
+                raise SourceConfigChanged from exc
             # The SDK exposes curl transport failures as untyped RuntimeError strings.
             message = str(exc)
             transient = message.startswith("CurlClient::execute_request failed for the url: [") and any(
@@ -169,6 +172,32 @@ def _configure_sensor_with_retry(hostname: str, config_watch: SourceConfigWatch)
                 time.sleep(max(0, min(0.2, retry_at - time.monotonic())))
             if time.monotonic() >= deadline:
                 raise
+
+
+def _configure_sensor_process(hostname, config_watch, deadline):
+    # The SDK holds the GIL during sensor configuration, including HTTP timeouts.
+    with subprocess.Popen(
+        [sys.executable, __file__, "--configure-sensor", hostname],
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as child:
+        try:
+            while True:
+                if config_watch.reload_requested():
+                    raise SourceConfigChanged
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(f"Timed out configuring sensor {hostname}")
+                try:
+                    _, error = child.communicate(timeout=min(0.2, remaining))
+                except subprocess.TimeoutExpired:
+                    continue
+                if child.returncode:
+                    raise RuntimeError(error.strip() or f"Sensor setup exited with {child.returncode}")
+                return
+        finally:
+            if child.poll() is None:
+                child.kill()
 
 
 def _start_sensor_reader(src):
@@ -237,8 +266,9 @@ def main(cfg: dict, config_watch: SourceConfigWatch) -> FrameSetSourceType:
             raise SourceConfigChanged
 
     if source_type is FrameSetSourceType.SENSOR:
-        src = open_source(target, do_not_reinitialize=True, no_auto_udp_dest=True)
+        src = open_source(target, do_not_reinitialize=True, no_auto_udp_dest=True, config_timeout=5)
     else:
+        set_runtime_status("opening_osf", f"Opening {Path(target).name}")
         src = open_source(target)
     try:
         return _run_viz(cfg, config_watch, source_type, target, src)
@@ -328,18 +358,20 @@ def _run_viz(cfg, config_watch, source_type, target, src):
                         close_recording(rec_path)
                 yield frame_set
 
+        def osf_ready():
+            if not config_watch.reload_requested():
+                set_runtime_status("playing_osf", f"Playing {Path(target).name}")
+
         viz = SimpleViz(
             viz_sensor_info,
             rate=display_ctx.rate,
             on_eof="loop" if loop_osf else "stop",
             _override_pointviz=display_ctx.pointviz,
-            _override_lidar_frame_viz=PointCloudViz(viz_sensor_info, display_ctx.pointviz),
+            _override_lidar_frame_viz=PointCloudViz(
+                viz_sensor_info, display_ctx.pointviz, osf_ready if loop_osf else None
+            ),
         )
         display_ctx.prepare(viz, src, config_watch=config_watch)
-        set_runtime_status(
-            "playing_osf" if loop_osf else "waiting_for_frames",
-            f"Opening {Path(target).name}" if loop_osf else f"Receiving frames from {target}",
-        )
         record_thread = None
         if sensor_frames is not None and cfg["record_enabled"]:
             record_thread = threading.Thread(name="record-close", target=monitor_recording, daemon=True)
@@ -379,6 +411,13 @@ def _reexec_viz() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--configure-sensor"]:
+        try:
+            _configure_sensor(sys.argv[2])
+        except Exception as exc:
+            sys.exit(str(exc))
+        sys.exit(0)
+
     viz_pid = VizPid()
     viz_pid.write()
     atexit.register(viz_pid.clear)

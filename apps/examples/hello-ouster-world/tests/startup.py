@@ -56,7 +56,7 @@ class StartupTests(unittest.TestCase):
         for name, replacement in (
             ("time", mock.Mock(monotonic=lambda: self.now, sleep=self.sleep)),
             ("set_runtime_status", mock.Mock()),
-            ("_configure_sensor", mock.Mock()),
+            ("_configure_sensor_process", mock.Mock()),
         ):
             patch = mock.patch.object(world, name, replacement)
             patch.start()
@@ -77,12 +77,12 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(source["sensor_hostname"], "renamed-sensor")
 
     def test_recovers_from_connection_and_timeout_failures(self):
-        world._configure_sensor.side_effect = [
+        world._configure_sensor_process.side_effect = [
             connection_error(), connection_error("Couldn't connect to server"),
             connection_error("Timeout was reached"), None,
         ]
         world._configure_sensor_with_retry("sensor", self.watch)
-        self.assertEqual(world._configure_sensor.call_count, 4)
+        self.assertEqual(world._configure_sensor_process.call_count, 4)
         self.assertAlmostEqual(self.now, 6)
         world.set_runtime_status.assert_called_with("configuring", "Waiting for sensor connection to sensor")
 
@@ -91,7 +91,7 @@ class StartupTests(unittest.TestCase):
                       RuntimeError("CurlClient::execute_request failed for url: [sensor] with the code: [400]"),
                       connection_error("Could not resolve host")):
             with self.subTest(error=error):
-                world._configure_sensor.side_effect = error
+                world._configure_sensor_process.side_effect = error
                 with mock.patch.object(world, "wait_for_source") as wait:
                     with self.assertRaises(world.SourceConfigChanged):
                         world.main({"source": "sensor", "sensor_hostname": "sensor"}, self.watch)
@@ -101,21 +101,21 @@ class StartupTests(unittest.TestCase):
 
     def test_retry_budget_exhaustion_preserves_error(self):
         error = connection_error()
-        world._configure_sensor.side_effect = error
+        world._configure_sensor_process.side_effect = error
         with self.assertRaises(RuntimeError) as raised:
             world._configure_sensor_with_retry("sensor", self.watch)
         self.assertIs(raised.exception, error)
         self.assertEqual(self.now, 60)
-        self.assertEqual(world._configure_sensor.call_count, 30)
+        self.assertEqual(world._configure_sensor_process.call_count, 30)
 
     def test_apply_interrupts_wait_without_waiting_for_another_apply(self):
-        world._configure_sensor.side_effect = connection_error()
+        world._configure_sensor_process.side_effect = connection_error()
         self.watch.reload_requested.side_effect = lambda: self.now > 0
         with mock.patch.object(world, "wait_for_source") as wait:
             with self.assertRaises(world.SourceConfigChanged):
                 world.main({"source": "sensor", "sensor_hostname": "sensor"}, self.watch)
         wait.assert_not_called()
-        self.assertEqual(world._configure_sensor.call_count, 1)
+        self.assertEqual(world._configure_sensor_process.call_count, 1)
         self.assertLessEqual(self.now, 0.2)
 
     def test_sigterm_interrupts_retry_wait(self):
@@ -206,7 +206,7 @@ class ViewerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--shutdown-child"]:
-        world._configure_sensor = mock.Mock(side_effect=connection_error())
+        world._configure_sensor_process = mock.Mock(side_effect=connection_error())
         world.set_runtime_status = lambda *_: print("waiting", flush=True)
         world._configure_sensor_with_retry("sensor", mock.Mock(reload_requested=lambda: False))
     else:

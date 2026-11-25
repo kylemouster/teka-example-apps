@@ -1,7 +1,7 @@
 //! Persisted direct source selection and the status shared with the display.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -113,17 +113,33 @@ pub fn runtime_path() -> PathBuf {
     runtime_dir().join(RUNTIME_FILE_NAME)
 }
 
-pub fn load_runtime() -> SourceRuntimeStatus {
-    let path = runtime_path();
-    let raw = match fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(_) => return SourceRuntimeStatus::default(),
-    };
+pub fn load_runtime(state_dir: &Path) -> SourceRuntimeStatus {
+    let config_modified = fs::metadata(path(state_dir)).and_then(|meta| meta.modified());
+    let runtime = read_runtime_after(&runtime_path(), config_modified.ok());
+    runtime.unwrap_or_else(|| SourceRuntimeStatus {
+        state: "starting".into(),
+        message: "Preparing selected source".into(),
+    })
+}
+
+fn read_runtime_after(
+    path: &Path,
+    config_modified: Option<std::time::SystemTime>,
+) -> Option<SourceRuntimeStatus> {
+    let mut file = fs::File::open(path).ok()?;
+    if let Some(config_modified) = config_modified {
+        let runtime_modified = file.metadata().ok()?.modified().ok()?;
+        if runtime_modified < config_modified {
+            return None;
+        }
+    }
+    let mut raw = String::new();
+    file.read_to_string(&mut raw).ok()?;
     match serde_json::from_str(&raw) {
-        Ok(status) => status,
+        Ok(status) => Some(status),
         Err(error) => {
             warn!("failed to parse {}: {error}", path.display());
-            SourceRuntimeStatus::default()
+            None
         }
     }
 }
@@ -234,10 +250,13 @@ pub(crate) fn atomic_write(path: &Path, body: &[u8]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_details, save, PersistedSourceConfig, SOURCE_LOCAL_FILE, SOURCE_SENSOR};
+    use super::{
+        load_details, read_runtime_after, save, PersistedSourceConfig, SOURCE_LOCAL_FILE,
+        SOURCE_SENSOR,
+    };
     use std::fs;
     use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     fn test_dir() -> PathBuf {
         let id = SystemTime::now()
@@ -247,6 +266,24 @@ mod tests {
         let path = std::env::temp_dir().join(format!("hello-world-source-{id}"));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn runtime_from_before_apply_is_ignored() {
+        let dir = test_dir();
+        let runtime = dir.join("source-runtime.json");
+        fs::write(
+            &runtime,
+            r#"{"state":"configuring","message":"Sensor setup"}"#,
+        )
+        .unwrap();
+        let modified = fs::metadata(&runtime).unwrap().modified().unwrap();
+        assert_eq!(
+            read_runtime_after(&runtime, Some(modified)).unwrap().state,
+            "configuring"
+        );
+        assert!(read_runtime_after(&runtime, Some(modified + Duration::from_secs(1))).is_none());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

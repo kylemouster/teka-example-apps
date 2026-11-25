@@ -63,8 +63,9 @@ pub fn build_ui_state(state: &AppState) -> Value {
 }
 
 pub fn source_ui_json(state: &AppState) -> Value {
-    let loaded = source_config::load_details(&display_config::state_dir());
-    let runtime = source_config::load_runtime();
+    let state_dir = display_config::state_dir();
+    let loaded = source_config::load_details(&state_dir);
+    let runtime = source_config::load_runtime(&state_dir);
     let mut source = source_config::persisted_json(&loaded.config, loaded.error.as_deref());
     source["runtime"] = source_config::runtime_json(&runtime);
     source["discovery"] = serde_json::to_value(state.sensor_discovery.snapshot())

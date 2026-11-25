@@ -547,7 +547,8 @@ viz_model.ReflMode = ReflectivityMode
 
 
 class PointCloudViz(viz_core.LidarFrameViz):
-    def __init__(self, metadata, point_viz):
+    def __init__(self, metadata, point_viz, on_first_frame=None):
+        self._on_first_frame = on_first_frame
         self.on_frame: Optional[Callable[[], None]] = None
         # Default SimpleViz accumulators grow trajectory buffers even with accumulation off.
         super().__init__(
@@ -576,6 +577,9 @@ class PointCloudViz(viz_core.LidarFrameViz):
         super().update(*args, **kwargs)
         if self.on_frame is not None:
             self.on_frame()
+        if self._on_first_frame is not None:
+            self._on_first_frame()
+            self._on_first_frame = None
 
     def _update_fine_frame_trajectory(self):
         # The SDK allocates clouds and axes even when their display is disabled.
