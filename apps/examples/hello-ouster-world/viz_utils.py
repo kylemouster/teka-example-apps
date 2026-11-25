@@ -11,9 +11,10 @@ import ctypes.util
 import json
 import os
 import queue
+import selectors
 import socket
 import threading
-import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -22,7 +23,7 @@ from ouster.sdk.viz import PointViz, WindowCtx, model as viz_model
 from ouster.sdk.viz.view_mode import ReflMode
 import numpy as np
 
-from source_config import FrameSetSourceType
+from source_config import FrameSetSourceType, watch_file_events
 
 # Shared with Rust via HELLO_OUSTER_WORLD_XDG_RUNTIME_DIR (systemd).
 RUNTIME_DIR = Path(
@@ -30,6 +31,27 @@ RUNTIME_DIR = Path(
 )
 # str(): Python 3.10 AF_UNIX bind/connect reject pathlib.Path.
 VIZKEYS_SOCK = str(RUNTIME_DIR / "vizkeys.sock")
+
+
+def glfw_library():
+    lib_name = ctypes.util.find_library("glfw") or "libglfw.so.3"
+    glfw = ctypes.CDLL(lib_name)
+    glfw.glfwPostEmptyEvent.argtypes = []
+    glfw.glfwPostEmptyEvent.restype = None
+    return glfw
+
+
+def stop_viz_when_running(viz, wakeup, stop_viz):
+    # PointViz.run() sets running=True, so an early stop would be lost.
+    wakeup.settimeout(0.1)
+    while not viz.running():
+        try:
+            wakeup.recv(1)
+        except TimeoutError:
+            continue
+        return
+    stop_viz()
+
 
 # SimpleViz calls add_default_controls(self._viz); pybind requires a real PointViz.
 _ORIG_ADD_DEFAULT_CONTROLS = viz_core.add_default_controls
@@ -109,7 +131,7 @@ class StreamTarget:
     """Reads whether Mission Control still wants frames from the viz.
 
     Rust writes ``stream_target.json`` with active/need_render, stream size,
-    and max framerate; capture and pause logic poll that file.
+    and max framerate.
     """
 
     _DEFAULT = {"active": False, "need_render": True}
@@ -150,36 +172,18 @@ class VizPid:
             pass
 
 class DemandController:
-    """Pauses SimpleViz when nobody is watching (HDMI idle and browser closed).
-
-    Polls StreamTarget and toggles pause so playback does not burn GPU for
-    an unused stream.
-    """
+    """Pauses SimpleViz when nobody is watching (HDMI idle and browser closed)."""
 
     def __init__(self, stream_target: StreamTarget | None = None) -> None:
         self._stream_target = stream_target or StreamTarget()
         self._simple: Any = None
-        self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
-        self._idle = False
-        self._lock = threading.Lock()
+        self._last_need: Optional[bool] = None
 
     def attach(self, simple: Any) -> None:
-        with self._lock:
-            self._simple = simple
+        self._simple = simple
 
-    def start(self) -> None:
-        self._stop.clear()
-        self._thread = threading.Thread(
-            name="viz-demand", target=self._loop, daemon=True
-        )
-        self._thread.start()
-
-    def close(self) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+    def events(self):
+        return watch_file_events(self._stream_target.path)
 
     def _set_paused(self, simple: Any, paused: bool) -> None:
         """Match SimpleViz.toggle_pause without flipping incorrectly."""
@@ -199,52 +203,32 @@ class DemandController:
             if not paused:
                 cv.notify()
 
-    def _loop(self) -> None:
-        last_need: Optional[bool] = None
-        while not self._stop.is_set():
-            target = self._stream_target.read()
-            # Default True so we keep playing until Rust publishes demand.
-            need = bool(target.get("need_render", True)) or bool(
-                target.get("hdmi_enabled")
-            )
-            with self._lock:
-                simple = self._simple
-            if simple is not None and need != last_need:
-                try:
-                    if need:
-                        self._set_paused(simple, False)
-                        if self._idle:
-                            print(
-                                "hello-ouster-world: resume SimpleViz (need_render)",
-                                flush=True,
-                            )
-                        self._idle = False
-                    else:
-                        self._set_paused(simple, True)
-                        if not self._idle:
-                            print(
-                                "hello-ouster-world: pause SimpleViz (no display consumers)",
-                                flush=True,
-                            )
-                        self._idle = True
-                    last_need = need
-                except Exception as exc:  # noqa: BLE001
-                    print(f"hello-ouster-world: demand control error: {exc!r}", flush=True)
-            self._stop.wait(0.25)
+    def refresh(self) -> None:
+        target = self._stream_target.read()
+        # Keep playing until Rust publishes demand.
+        need = bool(target.get("need_render", True)) or bool(target.get("hdmi_enabled"))
+        if self._simple is None or need == self._last_need:
+            return
+        try:
+            self._set_paused(self._simple, not need)
+        except Exception as exc:  # noqa: BLE001
+            print(f"hello-ouster-world: demand control error: {exc!r}", flush=True)
+            return
+        if not need:
+            print("hello-ouster-world: pause SimpleViz (no display consumers)", flush=True)
+        elif self._last_need is False:
+            print("hello-ouster-world: resume SimpleViz (need_render)", flush=True)
+        self._last_need = need
 
 
 class KeyBridge:
     """Forwards keyboard input from the browser Display panel into PointViz.
 
-    Rust writes key events to a Unix socket; this class queues them and
-    applies them on the viz thread (including default camera controls).
+    The event worker applies browser keys while the SDK renders on the main thread.
     """
 
     def __init__(self) -> None:
         self._handlers: list = []
-        self._q: queue.Queue = queue.Queue(maxsize=64)
-        self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
         self._sock_path = VIZKEYS_SOCK
         self._orthographic = False
         self._fov_levels = (30, 45, 60, 75, 90, 105, 120, 135, 150)
@@ -256,22 +240,25 @@ class KeyBridge:
     def attach(self, simple: Any, *, replay: bool) -> None:
         self._simple = simple
         self._replay = replay
-
-    def _update_controls(self) -> None:
-        if self._simple is None:
-            return
-        metas = self._simple._metadata
-        frames = self._simple._frame_viz._frame_set
-        controls = {
+        metas = simple._metadata
+        self._source_controls = {
             "sensor_count": len(metas),
-            "replay": self._replay,
-            "objects": self._controls.get("objects", False) or bool(frames.objects)
-            or any(bool(frame.objects) for frame in frames if frame is not None),
+            "replay": replay,
             "zones": any(meta.format.zone_monitoring_enabled and meta.zone_set is not None
                          and bool(meta.zone_set.zones) for meta in metas),
         }
-        if controls == self._controls:
+        self._controls = {}
+
+    def update_controls(self) -> None:
+        if self._simple is None or self._controls.get("objects"):
             return
+        frames = self._simple._frame_viz._frame_set
+        objects = bool(frames.objects) or any(
+            bool(frame.objects) for frame in frames if frame is not None
+        )
+        if self._controls and not objects:
+            return
+        controls = {**self._source_controls, "objects": objects}
         path = RUNTIME_DIR / "viz-controls.json"
         tmp = path.with_suffix(".tmp")
         try:
@@ -303,34 +290,6 @@ class KeyBridge:
 
     def push_handler(self, handler: Callable) -> None:
         self._handlers.append(handler)
-
-    def start(self) -> None:
-        self._stop.clear()
-        self._thread = threading.Thread(
-            name="vizkeys-listen", target=self._listen_loop, daemon=True
-        )
-        self._thread.start()
-
-    def close(self) -> None:
-        self._stop.set()
-        try:
-            if os.path.exists(self._sock_path):
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                try:
-                    s.connect(self._sock_path)
-                except OSError:
-                    pass
-                finally:
-                    s.close()
-        except OSError:
-            pass
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
-        try:
-            os.unlink(self._sock_path)
-        except OSError:
-            pass
 
     @staticmethod
     def _cameras(viz: Any) -> list:
@@ -411,105 +370,108 @@ class KeyBridge:
                 for cam in self._cameras(viz):
                     cam.birds_eye_view()
 
-    def flush(self, viz: Any) -> None:
-        """Apply queued keys independently of frame processing."""
-        self._update_controls()
-        while True:
-            try:
-                key, mods = self._q.get_nowait()
-            except queue.Empty:
-                break
-            if not self._key_allowed(key, mods):
-                continue
-            try:
-                self._apply_default_controls(viz, int(key), int(mods))
-            except Exception as exc:  # noqa: BLE001
-                print(f"hello-ouster-world: camera key inject error: {exc!r}", flush=True)
-            ctx = WindowCtx()
-            for handler in reversed(self._handlers.copy()):
-                try:
-                    keep = handler(ctx, int(key), int(mods))
-                except Exception as exc:  # noqa: BLE001
-                    print(f"hello-ouster-world: key handler error: {exc!r}", flush=True)
-                    break
-                if keep is False:
-                    break
-            viz.update()
-
-    def _listen_loop(self) -> None:
-        try:
-            os.makedirs(os.path.dirname(self._sock_path) or ".", exist_ok=True)
-        except OSError:
-            pass
-        try:
-            os.unlink(self._sock_path)
-        except OSError:
-            pass
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            srv.bind(self._sock_path)
-            srv.listen(4)
-            srv.settimeout(1.0)
-            print(f"hello-ouster-world: vizkeys listening on {self._sock_path}", flush=True)
-            while not self._stop.is_set():
-                try:
-                    conn, _ = srv.accept()
-                except socket.timeout:
-                    continue
-                except OSError:
-                    if self._stop.is_set():
-                        break
-                    continue
-                with conn:
-                    buf = b""
-                    conn.settimeout(1.0)
-                    while not self._stop.is_set():
-                        try:
-                            chunk = conn.recv(4096)
-                        except socket.timeout:
-                            continue
-                        except OSError:
-                            break
-                        if not chunk:
-                            break
-                        buf += chunk
-                        while b"\n" in buf:
-                            line, buf = buf.split(b"\n", 1)
-                            self._handle_line(line)
-        finally:
-            try:
-                srv.close()
-            except OSError:
-                pass
-            try:
-                os.unlink(self._sock_path)
-            except OSError:
-                pass
-
-    def _handle_line(self, line: bytes) -> None:
+    def _handle_line(self, viz: Any, line: bytes) -> None:
         try:
             msg = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            if not isinstance(msg, dict):
+                return
+            key = dom_to_glfw_key(str(msg.get("code") or ""), str(msg.get("key") or ""))
+            mods = int(msg.get("mods") or 0)
+        except (ValueError, TypeError, OverflowError):
             return
-        if not isinstance(msg, dict):
-            return
-        code = str(msg.get("code") or "")
-        key = str(msg.get("key") or "")
-        mods = int(msg.get("mods") or 0)
-        glfw_key = dom_to_glfw_key(code, key)
-        if glfw_key is None:
+        if key is None or not self._key_allowed(key, mods):
             return
         try:
-            self._q.put_nowait((glfw_key, mods))
-        except queue.Full:
+            self._apply_default_controls(viz, key, mods)
+        except Exception as exc:  # noqa: BLE001
+            print(f"hello-ouster-world: camera key inject error: {exc!r}", flush=True)
+        ctx = WindowCtx()
+        for handler in reversed(self._handlers.copy()):
             try:
-                _ = self._q.get_nowait()
-            except queue.Empty:
-                pass
+                keep = handler(ctx, key, mods)
+            except Exception as exc:  # noqa: BLE001
+                print(f"hello-ouster-world: key handler error: {exc!r}", flush=True)
+                break
+            if keep is False:
+                break
+        viz.update()
+
+    def serve(self, viz, config_watch, wakeup, stop_viz, *, demand=None) -> None:
+        path = Path(self._sock_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink(missing_ok=True)
+        watch = config_watch.events() if config_watch is not None else nullcontext()
+        watch_demand = demand.events() if demand is not None else nullcontext()
+        with (
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server,
+            selectors.DefaultSelector() as selector,
+            watch as inotify,
+            watch_demand as demand_events,
+        ):
+            server.bind(self._sock_path)
             try:
-                self._q.put_nowait((glfw_key, mods))
-            except queue.Full:
-                pass
+                server.listen(4)
+                server.setblocking(False)
+                selector.register(server, selectors.EVENT_READ)
+                selector.register(wakeup, selectors.EVENT_READ)
+                if inotify is not None:
+                    selector.register(inotify, selectors.EVENT_READ)
+                if demand_events is not None:
+                    selector.register(demand_events, selectors.EVENT_READ)
+                    demand.refresh()
+                print(f"hello-ouster-world: vizkeys listening on {self._sock_path}", flush=True)
+
+                reload = config_watch is not None and config_watch.reload_requested()
+                while not reload:
+                    ready = [key for key, _ in selector.select()]
+                    if any(key.fileobj is wakeup for key in ready):
+                        return
+                    if (
+                        inotify is not None
+                        and any(key.fileobj is inotify for key in ready)
+                        and inotify.read_events()
+                    ):
+                        reload = config_watch.reload_requested()
+                        if reload:
+                            break
+                    for key in ready:
+                        if key.fileobj is server:
+                            try:
+                                conn, _ = server.accept()
+                            except BlockingIOError:
+                                continue
+                            conn.setblocking(False)
+                            selector.register(conn, selectors.EVENT_READ, bytearray())
+                        elif key.fileobj is demand_events:
+                            if demand_events.read_events():
+                                demand.refresh()
+                        elif key.data is not None:
+                            self._read_keys(viz, selector, key)
+
+                print("hello-ouster-world: source-config changed; stopping viz", flush=True)
+                stop_viz_when_running(viz, wakeup, stop_viz)
+            finally:
+                for key in selector.get_map().values():
+                    if key.data is not None:
+                        key.fileobj.close()
+                path.unlink(missing_ok=True)
+
+    def _read_keys(self, viz, selector, key) -> None:
+        conn = key.fileobj
+        try:
+            chunk = conn.recv(4096)
+        except BlockingIOError:
+            return
+        except OSError:
+            chunk = b""
+        if not chunk:
+            selector.unregister(conn)
+            conn.close()
+            return
+        *lines, tail = (key.data + chunk).split(b"\n")
+        key.data[:] = tail
+        for line in lines:
+            self._handle_line(viz, line)
 
 
 class VizProxy:
@@ -586,6 +548,7 @@ viz_model.ReflMode = ReflectivityMode
 
 class PointCloudViz(viz_core.LidarFrameViz):
     def __init__(self, metadata, point_viz):
+        self.on_frame: Optional[Callable[[], None]] = None
         # Default SimpleViz accumulators grow trajectory buffers even with accumulation off.
         super().__init__(
             metadata, point_viz,
@@ -609,6 +572,11 @@ class PointCloudViz(viz_core.LidarFrameViz):
 
         self._model._amend_view_modes_all = amend_view_modes
 
+    def update(self, *args, **kwargs):
+        super().update(*args, **kwargs)
+        if self.on_frame is not None:
+            self.on_frame()
+
     def _update_fine_frame_trajectory(self):
         # The SDK allocates clouds and axes even when their display is disabled.
         if self._track_view_mode == self.TrackViewMode.TRACK_PLUS_PER_FRAME_TRAJECTORY:
@@ -630,7 +598,8 @@ class TekaDisplayBridge:
         self._config_watch: Any = None
 
     def __enter__(self) -> "TekaDisplayBridge":
-        self._start_bridges()
+        self._keys = KeyBridge()
+        self._demand = DemandController()
         self.pointviz = self._build_pointviz()
         return self
 
@@ -643,7 +612,8 @@ class TekaDisplayBridge:
                 except Exception:
                     pass
             self._source = None
-        self._close_bridges()
+        self._keys = None
+        self._demand = None
         self._destroy_pointviz()
         return None
 
@@ -655,6 +625,8 @@ class TekaDisplayBridge:
         assert self.pointviz is not None and self._demand is not None
         assert self._keys is not None
         self._keys.attach(simple, replay=self.source_type is FrameSetSourceType.LOCAL_FILE)
+        self._keys.update_controls()
+        simple._frame_viz.on_frame = self._keys.update_controls
         self._demand.attach(simple)
 
     def _destroy_pointviz(self) -> None:
@@ -667,13 +639,6 @@ class TekaDisplayBridge:
                 getattr(viz, name)(arg)
             except Exception:
                 pass
-
-    def _start_bridges(self) -> None:
-        stream_target = StreamTarget()
-        self._keys = KeyBridge()
-        self._demand = DemandController(stream_target)
-        for bridge in (self._keys, self._demand):
-            bridge.start()
 
     def _build_pointviz(self) -> VizProxy:
         print("hello-ouster-world: constructing PointViz proxy", flush=True)
@@ -690,85 +655,50 @@ class TekaDisplayBridge:
         return VizProxy(real, self._run_with_capture, self._keys)
 
     def _run_with_capture(self, viz: Any) -> None:
-        """Run PointViz while watching source configuration."""
+        """Run the native renderer alongside the app's event worker."""
         print("hello-ouster-world: PointViz.run", flush=True)
-        stop = threading.Event()
-
-        def watch_loop() -> None:
-            while not stop.is_set():
-                try:
-                    if not viz.running():
-                        break
-                    assert self._keys is not None
-                    self._keys.flush(viz)
-                    watch = self._config_watch
-                    if watch is not None and watch.reload_requested():
-                        print(
-                            "hello-ouster-world: source-config changed; stopping viz",
-                            flush=True,
-                        )
-                        try:
-                            viz.running(False)
-                        except Exception as exc:  # noqa: BLE001
-                            print(
-                                f"hello-ouster-world: reload stop failed: {exc!r}",
-                                flush=True,
-                            )
-                        break
-                    stop.wait(0.02)
-                except Exception as exc:  # noqa: BLE001
-                    print(
-                        f"hello-ouster-world: viz watch loop error: {exc!r}",
-                        flush=True,
-                    )
-                    stop.wait(0.02)
-
+        assert self._keys is not None
+        keys = self._keys
+        post_empty_event = None
+        viz.running(True)
+        viz.visible(True)
         try:
             viz.cursor_visible(False)
-            viz.running(True)
-            viz.visible(True)
+            viz.run_once()
+            glfw = glfw_library()
+            glfw.glfwSwapInterval.argtypes = [ctypes.c_int]
+            glfw.glfwSwapInterval.restype = None
+            glfw.glfwSwapInterval(1)
+            post_empty_event = glfw.glfwPostEmptyEvent
         except Exception as exc:  # noqa: BLE001
-            print(f"hello-ouster-world: visible/running failed: {exc!r}", flush=True)
+            print(f"hello-ouster-world: viz setup failed: {exc!r}", flush=True)
 
-        watch_thread = threading.Thread(
-            name="viz-config-watch", target=watch_loop, daemon=True
-        )
-        watch_thread.start()
-        try:
+        viz.running(False)
+
+        def stop_viz():
+            viz.running(False)
+            if post_empty_event is not None:
+                post_empty_event()
+
+        read_wakeup, write_wakeup = socket.socketpair()
+        with read_wakeup, write_wakeup:
+            def watch_loop():
+                try:
+                    keys.serve(
+                        viz, self._config_watch, read_wakeup, stop_viz, demand=self._demand
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    print(f"hello-ouster-world: viz event loop error: {exc!r}", flush=True)
+
+            watch_thread = threading.Thread(
+                name="viz-events", target=watch_loop, daemon=True
+            )
+            watch_thread.start()
             try:
-                viz.run_once()
-                lib_name = ctypes.util.find_library("glfw") or "libglfw.so.3"
-                glfw = ctypes.CDLL(lib_name)
-                glfw.glfwSwapInterval.argtypes = [ctypes.c_int]
-                glfw.glfwSwapInterval.restype = None
-                glfw.glfwSwapInterval(1)
-            except Exception as exc:  # noqa: BLE001
-                print(
-                    f"hello-ouster-world: glfwSwapInterval failed: {exc!r}",
-                    flush=True,
-                )
-            # The native loop releases the GIL while rendering.
-            type(viz).run(viz)
-        finally:
-            stop.set()
-            try:
+                # The native loop releases the GIL while rendering.
+                type(viz).run(viz)
+            finally:
+                write_wakeup.shutdown(socket.SHUT_WR)
                 viz.running(False)
-            except Exception:
-                pass
-            try:
                 viz.visible(False)
-            except Exception:
-                pass
-            watch_thread.join(timeout=2.0)
-            self._close_bridges()
-
-    def _close_bridges(self) -> None:
-        for obj in (self._keys, self._demand):
-            if obj is None:
-                continue
-            try:
-                obj.close()
-            except Exception:
-                pass
-        self._keys = None
-        self._demand = None
+                watch_thread.join()

@@ -6,7 +6,9 @@ import ctypes
 import json
 import os
 import select
+import struct
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -113,6 +115,24 @@ class SourceConfigWatch:
     def reload_requested(self) -> bool:
         return _mtime_ns(Path(self.defaults.config_path)) != self._start_mtime_ns
 
+    def events(self):
+        return watch_file_events(Path(self.defaults.config_path))
+
+
+@contextmanager
+def watch_file_events(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("file events require Linux inotify")
+
+    inotify = _LinuxInotify(path.name)
+    try:
+        # The writer replaces the file by rename, so watch its directory.
+        inotify.add_watch_dir(path.parent)
+        yield inotify
+    finally:
+        inotify.close()
+
 
 def _mtime_ns(path: Path) -> int:
     try:
@@ -123,63 +143,39 @@ def _mtime_ns(path: Path) -> int:
 
 def wait_for_source_config_change(config_watch: SourceConfigWatch) -> None:
     """Wait for an explicit config-file write, including an unchanged Ctrl-C apply."""
-    path = Path(config_watch.defaults.config_path)
-    parent = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-
-    if not sys.platform.startswith("linux"):
-        raise RuntimeError("wait_for_source_config_change requires Linux inotify")
-
-    inotify = _LinuxInotify()
-    try:
-        if path.exists():
-            inotify.add_watch(path)
-        inotify.add_watch_dir(parent)
-        if config_watch.reload_requested():
-            return
-        while True:
+    with config_watch.events() as inotify:
+        while not config_watch.reload_requested():
             inotify.wait()
-            if config_watch.reload_requested():
-                return
-    finally:
-        inotify.close()
 
 
 class _LinuxInotify:
     """Minimal inotify wrapper (stdlib only, no PyPI deps)."""
 
-    _IN_MODIFY = 0x00000002
-    _IN_CLOSE_WRITE = 0x00000008
     _IN_ATTRIB = 0x00000004
-    _IN_DELETE_SELF = 0x00000400
-    _IN_MOVE_SELF = 0x00000800
+    _IN_CLOSE_WRITE = 0x00000008
+    _IN_MOVED_FROM = 0x00000040
+    _IN_MOVED_TO = 0x00000080
     _IN_CREATE = 0x00000100
-    _IN_MOVED_TO = 0x00000040
+    _IN_DELETE = 0x00000200
+    _IN_Q_OVERFLOW = 0x00004000
     _IN_NONBLOCK = 0x00000800
+    _EVENT = struct.Struct("iIII")
 
-    def __init__(self) -> None:
+    def __init__(self, filename: str) -> None:
+        self._filename = os.fsencode(filename)
         libc = ctypes.CDLL("libc.so.6", use_errno=True)
         self._libc = libc
-        fd = int(libc.inotify_init1(self._IN_NONBLOCK))
+        fd = int(libc.inotify_init1(self._IN_NONBLOCK | os.O_CLOEXEC))
         if fd < 0:
             err = ctypes.get_errno()
             raise OSError(err, os.strerror(err))
         self._fd = fd
 
-    def add_watch(self, path: Path) -> None:
-        mask = (
-            self._IN_MODIFY
-            | self._IN_CLOSE_WRITE
-            | self._IN_ATTRIB
-            | self._IN_DELETE_SELF
-            | self._IN_MOVE_SELF
-        )
-        self._add_watch_path(path, mask)
-
     def add_watch_dir(self, path: Path) -> None:
-        self._add_watch_path(path, self._IN_CREATE | self._IN_MOVED_TO)
-
-    def _add_watch_path(self, path: Path, mask: int) -> None:
+        mask = (
+            self._IN_ATTRIB | self._IN_CLOSE_WRITE | self._IN_MOVED_FROM
+            | self._IN_MOVED_TO | self._IN_CREATE | self._IN_DELETE
+        )
         wd = int(self._libc.inotify_add_watch(self._fd, os.fsencode(str(path)), mask))
         if wd < 0:
             err = ctypes.get_errno()
@@ -188,11 +184,25 @@ class _LinuxInotify:
     def wait(self) -> None:
         while True:
             try:
-                select.select([self._fd], [], [])
+                select.select([self], [], [])
             except InterruptedError:
                 raise KeyboardInterrupt from None
-            if os.read(self._fd, 4096):
+            if self.read_events():
                 return
+
+    def fileno(self) -> int:
+        return self._fd
+
+    def read_events(self) -> bool:
+        events = os.read(self._fd, 4096)
+        offset = 0
+        while offset < len(events):
+            _, mask, _, length = self._EVENT.unpack_from(events, offset)
+            start = offset + self._EVENT.size
+            offset = start + length
+            if mask & self._IN_Q_OVERFLOW or events[start:offset].rstrip(b"\0") == self._filename:
+                return True
+        return False
 
     def close(self) -> None:
         os.close(self._fd)

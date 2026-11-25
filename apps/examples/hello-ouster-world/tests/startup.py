@@ -1,11 +1,14 @@
 """Sensor startup recovery without sensor hardware or the visualization SDK."""
 
 from pathlib import Path
+import json
+import queue
 import select
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from types import ModuleType
+import threading
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -35,6 +38,8 @@ with mock.patch.dict(sys.modules, {
     "numpy": ModuleType("numpy"),
     "PIL": pillow,
 }):
+    import status_bar
+    import viz_utils
     import viewer as world
 
 
@@ -124,6 +129,79 @@ class StartupTests(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
+
+
+class ViewerTests(unittest.TestCase):
+    def test_waiting_screen_updates_on_status_and_stops_on_apply(self):
+        with TemporaryDirectory() as directory:
+            directory = Path(directory)
+            status = directory / "source-runtime.json"
+            config = directory / "source-config.json"
+            status.write_text('{"message": "Waiting"}', encoding="utf-8")
+            watch = world.SourceConfigWatch(SimpleNamespace(config_path=config))
+            messages = queue.Queue()
+            active = threading.Event()
+            active.set()
+            exited = threading.Event()
+            pointviz = mock.Mock()
+            label = mock.Mock()
+            label.set_text.side_effect = messages.put
+
+            def running(value=None):
+                if value is False:
+                    active.clear()
+                    exited.set()
+                return active.is_set()
+
+            def render():
+                self.assertFalse(active.is_set())
+                exited.clear()
+                active.set()
+                self.assertEqual(messages.get(timeout=3), "Waiting")
+                replacement = status.with_suffix(".tmp")
+                replacement.write_text('{"message": "Looking for a sensor"}', encoding="utf-8")
+                replacement.replace(status)
+                self.assertEqual(messages.get(timeout=3), "Looking for a sensor")
+                config.write_text("{}", encoding="utf-8")
+                self.assertTrue(exited.wait(3))
+
+            pointviz.running.side_effect = running
+            pointviz.run.side_effect = render
+            with (
+                mock.patch.object(status_bar, "PointViz", return_value=pointviz),
+                mock.patch.object(status_bar, "Label", return_value=label),
+                mock.patch.object(status_bar, "STATUS_PATH", status),
+                mock.patch.object(status_bar, "glfw_library") as glfw,
+                mock.patch.object(status_bar, "status_text", wraps=status_bar.status_text) as read,
+                mock.patch.dict("os.environ", HELLO_OUSTER_WORLD_WAITING_LOGO=""),
+            ):
+                status_bar.wait_for_source(watch)
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(glfw.return_value.glfwPostEmptyEvent.call_count, 3)
+
+    def test_controls_keep_source_metadata_and_discover_late_objects(self):
+        class Frames(list):
+            objects = ()
+
+        metadata = SimpleNamespace(
+            format=SimpleNamespace(zone_monitoring_enabled=True),
+            zone_set=SimpleNamespace(zones=[object()]),
+        )
+        frames = Frames([SimpleNamespace(objects=())])
+        simple = SimpleNamespace(_metadata=[metadata], _frame_viz=SimpleNamespace(_frame_set=frames))
+        bridge = viz_utils.KeyBridge()
+        with TemporaryDirectory() as directory, mock.patch.object(viz_utils, "RUNTIME_DIR", Path(directory)):
+            controls = Path(directory) / "viz-controls.json"
+            bridge.attach(simple, replay=True)
+            bridge.update_controls()
+            initial = json.loads(controls.read_text(encoding="utf-8"))
+            self.assertEqual(initial, {"sensor_count": 1, "replay": True, "zones": True, "objects": False})
+            simple._metadata = None
+            frames[0].objects = [object()]
+            bridge.update_controls()
+            frames[0].objects = ()
+            bridge.update_controls()
+            self.assertEqual(json.loads(controls.read_text(encoding="utf-8")), {**initial, "objects": True})
 
 
 if __name__ == "__main__":
