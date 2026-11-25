@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use axum::{middleware, Router};
 use clap::Parser;
-use hello_ouster_world::api;
+use hello_ouster_world::{api, hdmi};
 use hello_ouster_world::{display_config, AppState};
 use tower_http::cors::CorsLayer;
 
@@ -52,12 +52,12 @@ async fn run(bind: SocketAddr) -> anyhow::Result<()> {
     let state_dir = display_config::state_dir();
     let display_cfg = display_config::load(&state_dir);
     tracing::info!(
-        hdmi = display_cfg.hdmi,
         stream = display_cfg.stream,
         "display config"
     );
 
     let state = AppState::new(&display_cfg);
+    hdmi::serve(state.display.clone())?;
     hello_ouster_world::ui_state::spawn_ui_watchers(state.clone());
     hello_ouster_world::sensor_discovery::spawn(state.clone());
 

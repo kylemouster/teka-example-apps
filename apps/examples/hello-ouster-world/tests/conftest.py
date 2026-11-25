@@ -7,7 +7,7 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 
-from viewer import API, SOURCE_KEYS, Viewer
+from viewer import API, APP_ID, MANAGER, SOURCE_KEYS, Viewer
 
 
 def pytest_addoption(parser):
@@ -86,6 +86,7 @@ def app(browser, pytestconfig):
         source_config = viewer.api("/source-config")
         source = {key: source_config[key] for key in SOURCE_KEYS}
         display = viewer.api("/display/status")
+        hdmi_active = context.request.get(MANAGER).json()["apps"][APP_ID]["display_active"]
         guest = viewer.api("/guest-access")
         files = []
         try:
@@ -105,7 +106,6 @@ def app(browser, pytestconfig):
                 ),
                 *[("/osfs/" + quote(name), "DELETE", None) for name in files],
                 ("/source-config", "POST", source),
-                ("/display/hdmi", "POST", {"enabled": display["hdmi"]}),
                 ("/display/stream-enabled", "POST", {"enabled": display["stream"]}),
                 ("/guest-access", "PUT", {"enabled": guest["enabled"]}),
             ]
@@ -120,6 +120,11 @@ def app(browser, pytestconfig):
                     )
                 except Exception as error:
                     failures.append(str(error))
+            response = context.request.put(
+                f"{MANAGER}/app/{APP_ID}/display", data={"enabled": hdmi_active}
+            )
+            if not response.ok:
+                failures.append(response.text())
             assert not failures, "Cleanup failed: " + "; ".join(failures)
 
 

@@ -677,7 +677,9 @@ class TekaDisplayBridge:
 
     def _build_pointviz(self) -> VizProxy:
         print("hello-ouster-world: constructing PointViz proxy", flush=True)
-        real = PointViz("Ouster Viz", maximized=True, fullscreen=False)
+        real = PointViz(
+            "Ouster Viz", window_width=1920, window_height=1080, borderless=True
+        )
         # OS pointer is a second cursor on top of SimpleViz crosshairs and
         # JPEG-smears in the browser stream. Keep the crosshairs only.
         try:

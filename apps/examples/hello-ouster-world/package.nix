@@ -21,17 +21,13 @@ let
     ln -s default $d/left_ptr
   '';
 
-  statusBarCmd = pkgs.writeShellScript "${name}-status-bar" ''
-    exec ${
-      pkgs.python3Packages.python.withPackages (ps: [ ps.ouster-sdk ])
-    }/bin/python3 ${./status_bar.py}
-  '';
 in
 pkgs.callPackage ./viewer.nix {
   inherit teka;
   src = ./.;
   envPrefix = "HELLO_OUSTER_WORLD";
+  splitDisplay = true;
   extraEnvironment.TEKA_SENSORS_APP_ID = "sensors";
-  swayReplacements = { inherit ousterLogo statusBarCmd; };
+  waitingLogo = ousterLogo;
   cursorPath = "${hiddenCursorIcons}/share/icons";
 }

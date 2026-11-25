@@ -4,6 +4,7 @@ pub mod access;
 pub mod api;
 pub mod display;
 pub mod display_config;
+pub mod hdmi;
 pub mod osf;
 pub mod record;
 pub mod screencopy;
@@ -45,7 +46,7 @@ impl AppState {
         let (shutdown, _) = tokio::sync::watch::channel(false);
         Self {
             pty_sessions: Arc::new(AtomicUsize::new(0)),
-            display: DisplayState::new(cfg.hdmi, cfg.stream),
+            display: DisplayState::new(cfg.stream),
             osf_import: ImportHandle::new(),
             record: RecordHandle::new(),
             source_operation: Arc::new(tokio::sync::Mutex::new(())),

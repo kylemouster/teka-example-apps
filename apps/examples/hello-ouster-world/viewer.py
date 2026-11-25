@@ -21,9 +21,9 @@ from source_config import (
     load as load_source_config,
     load_record_runtime,
     set_runtime_status,
-    wait_for_source_config_change,
 )
 from viz_utils import TekaDisplayBridge, PointCloudViz, VizPid
+from status_bar import wait_for_source
 
 _record_runtime_cache: Optional[dict] = None
 _record_runtime_mtime: Optional[int] = None
@@ -231,7 +231,7 @@ def main(cfg: dict, config_watch: SourceConfigWatch) -> FrameSetSourceType:
         except Exception as exc:  # noqa: BLE001
             set_runtime_status("configuration_error", str(exc))
             print(f"hello-ouster-world: sensor configuration failed: {exc!r}; waiting for Apply", flush=True)
-            wait_for_source_config_change(config_watch)
+            wait_for_source(config_watch)
             raise SourceConfigChanged from exc
         if config_watch.reload_requested():
             raise SourceConfigChanged
@@ -396,21 +396,21 @@ if __name__ == "__main__":
         if config_error:
             set_runtime_status("configuration_error", config_error)
             print(f"hello-ouster-world: {config_error}; waiting for Apply", flush=True)
-            wait_for_source_config_change(config_watch)
+            wait_for_source(config_watch)
             continue
         if not src_config["source_enabled"]:
             set_runtime_status("stopped", "Source stopped — select a source and Apply to resume")
-            wait_for_source_config_change(config_watch)
+            wait_for_source(config_watch)
             continue
         source_type = FrameSetSourceType(src_config["source"])
         target = src_config["osf_path"] if source_type is FrameSetSourceType.LOCAL_FILE else src_config["sensor_hostname"]
         if source_type is FrameSetSourceType.SENSOR and not target:
             set_runtime_status("discovering", "Waiting for sensor discovery or manual selection")
-            wait_for_source_config_change(config_watch)
+            wait_for_source(config_watch)
             continue
         if source_type is FrameSetSourceType.LOCAL_FILE and not _valid_osf(target):
             set_runtime_status("waiting_for_osf", "Select or upload a valid OSF file and Apply")
-            wait_for_source_config_change(config_watch)
+            wait_for_source(config_watch)
             continue
         try:
             main(src_config, config_watch)

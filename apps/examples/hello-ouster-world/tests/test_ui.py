@@ -6,7 +6,7 @@ from PIL import Image
 from playwright.sync_api import expect
 import pytest
 
-from viewer import API, Viewer
+from viewer import API, APP_ID, MANAGER, Viewer
 
 
 def test_display_controls(replay):
@@ -28,17 +28,32 @@ def test_display_controls(replay):
     if display["hdmi_present"]:
         for enabled in (False, True, False, True):
             replay.toggle("hdmi-toggle", enabled)
+            replay.wait(
+                lambda: page.request.get(MANAGER).json()["apps"][APP_ID]["display_active"]
+                == enabled
+            )
             replay.wait(lambda: replay.api("/display/status")["on_device"] == enabled)
-            # Let the periodic output refresh run after moving the viewer.
-            page.wait_for_timeout(3000)
             replay.frames()
             display = replay.api("/display/status")
-            assert display["viz_output"].startswith("HEADLESS") == (not enabled)
-            if not enabled:
-                assert (display["width"], display["height"]) == (1920, 1080)
-                assert (display["stream_width"], display["stream_height"]) == (1920, 1080)
+            assert display["viz_output"].startswith("HEADLESS")
+            assert (display["width"], display["height"]) == (1920, 1080)
+            assert (display["stream_width"], display["stream_height"]) == (1920, 1080)
     else:
-        expect(page.locator("#hdmi-toggle")).to_be_disabled()
+        toggle = page.locator("#hdmi-toggle")
+        active = page.request.get(MANAGER).json()["apps"][APP_ID]["display_active"]
+        if active:
+            expect(toggle).to_be_checked()
+            expect(page.locator("#hdmi-label")).to_have_text("Waiting for display")
+            try:
+                replay.toggle("hdmi-toggle", False)
+                expect(toggle).to_be_disabled()
+                replay.frames()
+            finally:
+                assert page.request.put(
+                    f"{MANAGER}/app/{APP_ID}/display", data={"enabled": True}
+                ).ok
+        else:
+            expect(toggle).to_be_disabled()
 
 
 def test_fullscreen_and_help(replay):

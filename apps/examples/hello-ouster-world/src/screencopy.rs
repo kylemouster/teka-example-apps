@@ -15,6 +15,7 @@ use gstreamer::glib;
 use gstreamer::prelude::*;
 use gstreamer::{Caps, FlowError, FlowSuccess, Fraction, Pipeline, State};
 use gstreamer_app::{AppSink, AppSinkCallbacks, AppSrc};
+use tokio::runtime::Handle;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
@@ -22,15 +23,14 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_frame_v1, zwlr_screencopy_manager_v1,
 };
 
-use crate::display::{write_stream_target, DisplayState};
-
-const DRM_FORMAT_XRGB8888: u32 = DrmFourcc::Xrgb8888 as u32;
+use crate::display::{write_stream_target, DisplayState, RENDER_OUTPUT};
 
 pub fn spawn_capture(display: DisplayState) {
+    let runtime = Handle::current();
     thread::Builder::new()
         .name("hello-ouster-world-screencopy".into())
         .spawn(move || {
-            if let Err(e) = run_capture_loop(display) {
+            if let Err(e) = run_capture_loop(display, &runtime) {
                 tracing::warn!(?e, "screencopy thread exited");
             }
         })
@@ -55,9 +55,7 @@ pub(crate) fn apply_wayland_env() {
 fn gst_format_for_drm(fourcc: DrmFourcc) -> Option<&'static str> {
     match fourcc {
         DrmFourcc::Xrgb8888 | DrmFourcc::Argb8888 => Some("BGRx"),
-        DrmFourcc::Xbgr8888 | DrmFourcc::Abgr8888 => Some("RGBx"),
-        DrmFourcc::Bgr888 => Some("BGR"),
-        DrmFourcc::Rgb888 => Some("RGB"),
+        DrmFourcc::Abgr8888 => Some("RGBA"),
         _ => None,
     }
 }
@@ -75,88 +73,63 @@ fn drm_fourcc_for_wl_shm(format: u32) -> Option<DrmFourcc> {
     }
 }
 
-fn fourcc_u32(fourcc: DrmFourcc) -> u32 {
-    fourcc as u32
-}
-
 fn read_shm_pixels(
     file: &File,
-    size: usize,
     (width, height): (u32, u32),
     stride: u32,
-    src_bpp: usize,
-    swap_rb: bool,
-) -> anyhow::Result<Vec<u8>> {
-    // Wayland has finished writing; read owned bytes before reusing the buffer.
-    let mut pixels = vec![0; size];
-    file.read_exact_at(&mut pixels, 0)?;
-    let row = (width as usize).saturating_mul(src_bpp);
-    if src_bpp == 4 && !swap_rb && stride as usize == row {
-        pixels.truncate(row.saturating_mul(height as usize));
-        Ok(pixels)
-    } else {
-        pack_to_bgrx(&pixels, stride, width, height, src_bpp, swap_rb)
-    }
-}
-
-fn pack_to_bgrx(
-    src: &[u8],
-    src_stride: u32,
-    width: u32,
-    height: u32,
-    src_bpp: usize,
-    swap_rb: bool,
-) -> anyhow::Result<Vec<u8>> {
-    let row = (width as usize).saturating_mul(src_bpp);
-    let stride = src_stride as usize;
-    let need = stride.saturating_mul(height as usize);
-    if src.len() < need {
-        anyhow::bail!(
-            "capture buffer too small: {} < stride*height {}",
-            src.len(),
-            need
-        );
-    }
+    format: DrmFourcc,
+) -> anyhow::Result<(DrmFourcc, Vec<u8>)> {
+    let src_bpp = match format {
+        DrmFourcc::Bgr888 | DrmFourcc::Rgb888 => 3,
+        _ => 4,
+    };
+    let stride = stride as usize;
+    let (width, height) = (width as usize, height as usize);
+    let row = width
+        .checked_mul(src_bpp)
+        .context("shm row size overflow")?;
     if stride < row {
         anyhow::bail!("stride {stride} < row bytes {row}");
     }
-    let dst_row = (width as usize).saturating_mul(4);
-    if src_bpp == 4 && !swap_rb && stride == row {
-        let total = dst_row.saturating_mul(height as usize);
-        return Ok(src[..total].to_vec());
-    }
-    let mut out = vec![0u8; dst_row.saturating_mul(height as usize)];
-    for y in 0..height as usize {
-        let s = y * stride;
-        let d = y * dst_row;
-        if src_bpp == 4 {
-            out[d..d + dst_row].copy_from_slice(&src[s..s + dst_row]);
-            if swap_rb {
-                for x in 0..width as usize {
-                    let di = d + x * 4;
-                    out.swap(di, di + 2);
-                }
-            }
-        } else if src_bpp == 3 {
-            for x in 0..width as usize {
-                let si = s + x * 3;
-                let di = d + x * 4;
-                if swap_rb {
-                    out[di] = src[si + 2];
-                    out[di + 1] = src[si + 1];
-                    out[di + 2] = src[si];
-                } else {
-                    out[di] = src[si];
-                    out[di + 1] = src[si + 1];
-                    out[di + 2] = src[si + 2];
-                }
-                out[di + 3] = 0xff;
-            }
-        } else {
-            anyhow::bail!("unsupported src bpp {src_bpp}");
+    let size = stride.checked_mul(height).context("shm size overflow")?;
+    let count = width
+        .checked_mul(height)
+        .context("shm pixel count overflow")?;
+    let packed_size = count.checked_mul(4).context("packed shm size overflow")?;
+
+    // Read an owned snapshot before the next Wayland capture reuses the buffer.
+    let mut pixels = vec![0; size.max(packed_size)];
+    file.read_exact_at(&mut pixels[..size], 0)?;
+    if stride != row {
+        for y in 1..height {
+            pixels.copy_within(y * stride..y * stride + row, y * row);
         }
     }
-    Ok(out)
+    pixels.truncate(packed_size);
+    match format {
+        DrmFourcc::Xrgb8888 | DrmFourcc::Argb8888 | DrmFourcc::Abgr8888 => {
+            return Ok((format, pixels));
+        }
+        DrmFourcc::Xbgr8888 => {
+            // VIC supports RGBA and BGRx, but does not advertise RGBx.
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
+        DrmFourcc::Rgb888 | DrmFourcc::Bgr888 => {
+            // Expanding from the end leaves unread RGB24 values in place.
+            let swap_rb = format == DrmFourcc::Bgr888;
+            for i in (0..count).rev() {
+                let [mut b, g, mut r] = pixels[i * 3..i * 3 + 3].try_into().unwrap();
+                if swap_rb {
+                    std::mem::swap(&mut b, &mut r);
+                }
+                pixels[i * 4..i * 4 + 4].copy_from_slice(&[b, g, r, 0xff]);
+            }
+        }
+        _ => anyhow::bail!("unsupported shm format {format:?}"),
+    }
+    Ok((DrmFourcc::Xrgb8888, pixels))
 }
 
 fn wl_shm_format_for_drm(fourcc: DrmFourcc) -> Option<wl_shm::Format> {
@@ -224,7 +197,12 @@ impl EncodePipeline {
             && gstreamer::ElementFactory::find("nvjpegenc").is_some();
         let converter_name = if jetson { "nvvidconv" } else { "videoconvert" };
         let encoder_name = if jetson { "nvjpegenc" } else { "jpegenc" };
-        tracing::info!(converter_name, encoder_name, "gst: JPEG encoding backend");
+        tracing::info!(
+            converter_name,
+            encoder_name,
+            gst_format,
+            "gst: JPEG encoding backend"
+        );
         let converter = gstreamer::ElementFactory::make(converter_name)
             .name("screencopy_convert")
             .build()
@@ -348,13 +326,8 @@ impl EncodePipeline {
         let _ = self.pipeline.set_state(State::Null);
     }
 
-    fn key(&self) -> (u32, u32, u64, u32) {
-        (
-            self.width,
-            self.height,
-            self.fps,
-            fourcc_u32(self.drm_fourcc),
-        )
+    fn key(&self) -> (u32, u32, u64, DrmFourcc) {
+        (self.width, self.height, self.fps, self.drm_fourcc)
     }
 
     fn push_sysmem(&self, pixels: Vec<u8>) -> anyhow::Result<()> {
@@ -725,6 +698,13 @@ impl WaylandCapture {
             stride,
             wl_fmt,
         });
+        tracing::info!(
+            ?wl_fmt,
+            width,
+            height,
+            stride,
+            "screencopy shm buffer layout"
+        );
         Ok(())
     }
 
@@ -741,10 +721,6 @@ impl WaylandCapture {
             .ok_or_else(|| anyhow::anyhow!("unsupported wl_shm format {shm_format:#x}"))?;
         let wl_fmt = wl_shm_format_for_drm(drm)
             .ok_or_else(|| anyhow::anyhow!("unsupported drm format {drm:?}"))?;
-        let src_bpp = match drm {
-            DrmFourcc::Bgr888 | DrmFourcc::Rgb888 => 3,
-            _ => 4,
-        };
         let size = (stride as usize)
             .checked_mul(height as usize)
             .ok_or_else(|| anyhow::anyhow!("shm size overflow"))?;
@@ -770,19 +746,10 @@ impl WaylandCapture {
                             .shm_pool
                             .as_ref()
                             .ok_or_else(|| anyhow::anyhow!("screencopy shm pool missing"))?;
-                        let pixels = read_shm_pixels(
-                            &pool.file,
-                            size,
-                            (width, height),
-                            stride,
-                            src_bpp,
-                            matches!(
-                                drm,
-                                DrmFourcc::Bgr888 | DrmFourcc::Xbgr8888 | DrmFourcc::Abgr8888
-                            ),
-                        )?;
+                        let (format, pixels) =
+                            read_shm_pixels(&pool.file, (width, height), stride, drm)?;
                         return Ok(CapturedFrame {
-                            format: DrmFourcc::Xrgb8888,
+                            format,
                             size: (width, height),
                             pixels,
                         });
@@ -805,17 +772,16 @@ impl WaylandCapture {
     }
 }
 
-fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
+fn run_capture_loop(display: DisplayState, runtime: &Handle) -> anyhow::Result<()> {
     gstreamer::init().context("gstreamer init")?;
 
-    let gate = display.inner.capture_gate.subscribe();
+    let mut gate = display.inner.capture_gate.subscribe();
     let mut last_err_log = Instant::now() - Duration::from_secs(60);
     let mut next_frame = Instant::now();
     let mut logged_ready = false;
     let mut wl: Option<WaylandCapture> = None;
     let mut pipeline: Option<EncodePipeline> = None;
     let mut last_size = (0u32, 0u32);
-    let mut last_format = DRM_FORMAT_XRGB8888;
     let mut retry_after = Instant::now();
     let mut last_gate_active = *gate.borrow();
     let mut last_stream_target_write = Instant::now() - Duration::from_secs(60);
@@ -830,7 +796,7 @@ fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
     };
 
     loop {
-        let gate_active = *gate.borrow();
+        let gate_active = *gate.borrow_and_update();
         if gate_active != last_gate_active {
             last_gate_active = gate_active;
             write_stream_target_throttled(true);
@@ -841,20 +807,20 @@ fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
                 p.set_null();
             }
             wl = None;
-            thread::sleep(Duration::from_millis(200));
+            runtime
+                .block_on(gate.changed())
+                .context("capture gate closed")?;
             continue;
         }
 
-        if Instant::now() < retry_after {
-            thread::sleep(Duration::from_millis(200));
+        if let Some(delay) = retry_after.checked_duration_since(Instant::now()) {
+            if let Ok(changed) =
+                runtime.block_on(async { tokio::time::timeout(delay, gate.changed()).await })
+            {
+                changed.context("capture gate closed")?;
+            }
             continue;
         }
-
-        let preferred = display.inner.viz_output.lock().clone();
-        let Some(output_name) = preferred else {
-            thread::sleep(Duration::from_millis(500));
-            continue;
-        };
 
         let (src_w, src_h) = *display.inner.source_size.lock();
         let (dw, dh) = crate::display::native_stream_size(src_w, src_h);
@@ -883,41 +849,6 @@ fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
             }
         }
 
-        let drm_fourcc = DrmFourcc::try_from(last_format).unwrap_or(DrmFourcc::Xrgb8888);
-        let need_pipeline = pipeline.as_ref().map(|p| p.key()) != Some((dw, dh, fps, last_format));
-
-        if need_pipeline {
-            if let Some(p) = pipeline.take() {
-                p.set_null();
-            }
-            display.set_codec_config(None, None);
-            match EncodePipeline::new(&display, dw, dh, fps, drm_fourcc) {
-                Ok(p) => {
-                    if let Err(e) = p.set_playing() {
-                        if last_err_log.elapsed() >= Duration::from_secs(10) {
-                            tracing::warn!(?e, "screencopy pipeline play failed");
-                            last_err_log = Instant::now();
-                        }
-                        display.set_error(Some(format!("JPEG pipeline failed: {e}")));
-                        retry_after = Instant::now() + Duration::from_secs(5);
-                        continue;
-                    }
-                    display.set_error(None);
-                    pipeline = Some(p);
-                    last_size = (dw, dh);
-                }
-                Err(e) => {
-                    if last_err_log.elapsed() >= Duration::from_secs(10) {
-                        tracing::warn!(?e, "screencopy pipeline build failed");
-                        last_err_log = Instant::now();
-                    }
-                    display.set_error(Some(e.to_string()));
-                    retry_after = Instant::now() + Duration::from_secs(5);
-                    continue;
-                }
-            }
-        }
-
         let now = Instant::now();
         if now < next_frame {
             thread::sleep(next_frame - now);
@@ -926,34 +857,8 @@ fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
         next_frame = Instant::now() + Duration::from_millis(1000 / fps);
 
         let started = Instant::now();
-        let mut reset_wl = false;
-        let capture_result = wl.as_mut().unwrap().capture_shm(&output_name);
-        match capture_result {
-            Ok(captured) => {
-                last_format = fourcc_u32(captured.format);
-                // Output moves can race the cached size; never encode with stale caps.
-                if captured.size != (dw, dh) {
-                    *display.inner.source_size.lock() = captured.size;
-                    write_stream_target_throttled(true);
-                    continue;
-                }
-                if let Some(p) = pipeline.as_ref() {
-                    if let Err(e) = p.push_sysmem(captured.pixels) {
-                        if last_err_log.elapsed() >= Duration::from_secs(10) {
-                            tracing::warn!(?e, "screencopy appsrc push failed");
-                            last_err_log = Instant::now();
-                        }
-                        display.set_error(Some(e.to_string()));
-                    } else {
-                        display
-                            .inner
-                            .last_capture_ms
-                            .store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
-                        display.set_error(None);
-                        write_stream_target_throttled(false);
-                    }
-                }
-            }
+        let captured = match wl.as_mut().unwrap().capture_shm(RENDER_OUTPUT) {
+            Ok(frame) => frame,
             Err(e) => {
                 if last_err_log.elapsed() >= Duration::from_secs(10) {
                     tracing::warn!(?e, "screencopy capture failed");
@@ -961,12 +866,60 @@ fn run_capture_loop(display: DisplayState) -> anyhow::Result<()> {
                 }
                 display.set_error(Some(e.to_string()));
                 if last_size != (dw, dh) {
-                    reset_wl = true;
+                    wl = None;
+                }
+                continue;
+            }
+        };
+        if captured.size != (dw, dh) {
+            *display.inner.source_size.lock() = captured.size;
+            write_stream_target_throttled(true);
+            continue;
+        }
+
+        let need_pipeline =
+            pipeline.as_ref().map(EncodePipeline::key) != Some((dw, dh, fps, captured.format));
+
+        if need_pipeline {
+            if let Some(p) = pipeline.take() {
+                p.set_null();
+            }
+            display.set_codec_config(None, None);
+            match EncodePipeline::new(&display, dw, dh, fps, captured.format).and_then(|p| {
+                p.set_playing().context("start JPEG pipeline")?;
+                Ok(p)
+            }) {
+                Ok(p) => {
+                    pipeline = Some(p);
+                    last_size = (dw, dh);
+                }
+                Err(e) => {
+                    if last_err_log.elapsed() >= Duration::from_secs(10) {
+                        tracing::warn!(?e, "screencopy pipeline setup failed");
+                        last_err_log = Instant::now();
+                    }
+                    display.set_error(Some(format!("{e:#}")));
+                    retry_after = Instant::now() + Duration::from_secs(5);
+                    continue;
                 }
             }
         }
-        if reset_wl {
-            wl = None;
+
+        if let Some(p) = pipeline.as_ref() {
+            if let Err(e) = p.push_sysmem(captured.pixels) {
+                if last_err_log.elapsed() >= Duration::from_secs(10) {
+                    tracing::warn!(?e, "screencopy appsrc push failed");
+                    last_err_log = Instant::now();
+                }
+                display.set_error(Some(e.to_string()));
+            } else {
+                display
+                    .inner
+                    .last_capture_ms
+                    .store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+                display.set_error(None);
+                write_stream_target_throttled(false);
+            }
         }
     }
 }
@@ -978,32 +931,36 @@ mod tests {
     #[tokio::test]
     async fn screencopy_encodes_a_jpeg_frame() {
         gstreamer::init().unwrap();
-        let display = DisplayState::new(false, true);
-        let mut frames = display.inner.frame_tx.subscribe();
-        let pipeline = EncodePipeline::new(&display, 16, 16, 10, DrmFourcc::Xrgb8888).unwrap();
-        pipeline.set_playing().unwrap();
-        pipeline.push_sysmem(vec![0; 16 * 16 * 4]).unwrap();
-        let frame = tokio::time::timeout(Duration::from_secs(5), frames.recv()).await;
-        pipeline.set_null();
-        let frame = frame.unwrap().unwrap();
-        assert!(frame.starts_with(&[0xff, 0xd8]));
-        assert!(frame.ends_with(&[0xff, 0xd9]));
+        for format in [DrmFourcc::Xrgb8888, DrmFourcc::Abgr8888] {
+            let display = DisplayState::new(true);
+            let mut frames = display.inner.frame_tx.subscribe();
+            let pipeline = EncodePipeline::new(&display, 16, 16, 10, format).unwrap();
+            pipeline.set_playing().unwrap();
+            pipeline.push_sysmem(vec![0; 16 * 16 * 4]).unwrap();
+            let frame = tokio::time::timeout(Duration::from_secs(5), frames.recv()).await;
+            pipeline.set_null();
+            let frame = frame.unwrap().unwrap();
+            assert!(frame.starts_with(&[0xff, 0xd8]));
+            assert!(frame.ends_with(&[0xff, 0xd9]));
+        }
     }
 
     #[test]
     fn shm_frames_are_owned_snapshots_read_from_offset_zero() {
         let mut file = tempfile::tempfile().unwrap();
         std::io::Write::write_all(&mut file, &[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
-        let pixels = read_shm_pixels(&file, 8, (2, 1), 8, 4, false).unwrap();
+        let (_, pixels) = read_shm_pixels(&file, (2, 1), 8, DrmFourcc::Xrgb8888).unwrap();
         assert_eq!(pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
         file.write_all_at(&[9; 8], 0).unwrap();
         assert_eq!(
-            read_shm_pixels(&file, 8, (2, 1), 8, 4, false).unwrap(),
+            read_shm_pixels(&file, (2, 1), 8, DrmFourcc::Xrgb8888)
+                .unwrap()
+                .1,
             [9; 8]
         );
         assert_eq!(pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
         file.set_len(4).unwrap();
-        assert!(read_shm_pixels(&file, 8, (2, 1), 8, 4, false).is_err());
+        assert!(read_shm_pixels(&file, (2, 1), 8, DrmFourcc::Xrgb8888).is_err());
     }
 
     #[test]
@@ -1012,9 +969,19 @@ mod tests {
         file.write_all_at(&[255, 0, 0, 17, 0, 0, 255, 23], 0)
             .unwrap();
         assert_eq!(
-            read_shm_pixels(&file, 8, (2, 1), 8, 4, true).unwrap(),
-            [0, 0, 255, 17, 255, 0, 0, 23]
+            read_shm_pixels(&file, (2, 1), 8, DrmFourcc::Xbgr8888).unwrap(),
+            (DrmFourcc::Xrgb8888, vec![0, 0, 255, 17, 255, 0, 0, 23])
         );
+    }
+
+    #[test]
+    fn shm_frames_keep_padded_rgba_rows_and_strip_padding() {
+        let file = tempfile::tempfile().unwrap();
+        file.write_all_at(&[1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0], 0)
+            .unwrap();
+        let (format, pixels) = read_shm_pixels(&file, (1, 2), 6, DrmFourcc::Abgr8888).unwrap();
+        assert_eq!(gst_format_for_drm(format), Some("RGBA"));
+        assert_eq!(pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
@@ -1022,8 +989,8 @@ mod tests {
         let file = tempfile::tempfile().unwrap();
         file.write_all_at(&[1, 2, 3, 0, 4, 5, 6, 0], 0).unwrap();
         assert_eq!(
-            read_shm_pixels(&file, 8, (1, 2), 4, 3, true).unwrap(),
-            [3, 2, 1, 255, 6, 5, 4, 255]
+            read_shm_pixels(&file, (1, 2), 4, DrmFourcc::Bgr888).unwrap(),
+            (DrmFourcc::Xrgb8888, vec![3, 2, 1, 255, 6, 5, 4, 255])
         );
     }
 }

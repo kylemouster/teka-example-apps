@@ -48,6 +48,10 @@
     var hdmiToggle = document.getElementById('hdmi-toggle');
     var hdmiLabel = document.getElementById('hdmi-label');
     var hdmiToggleWrap = document.getElementById('hdmi-toggle-wrap');
+    var hdmiPresent = null;
+    var hdmiActive = null;
+    var hdmiOnDevice = null;
+    var hdmiBusy = false;
     var streamToggle = document.getElementById('stream-toggle');
     var streamLabel = document.getElementById('stream-label');
     var consoleCard = document.querySelector('.how-console-card');
@@ -150,13 +154,19 @@
         return false;
     }
 
-    function setHdmiLabel(_on) {
-        if (!hdmiLabel) return;
-        // Unplugged cable: N/A (not the software HDMI OFF blanking state).
-        if (hdmiToggle && hdmiToggle.disabled) {
-            hdmiLabel.textContent = 'HDMI N/A';
-        } else {
-            hdmiLabel.textContent = 'Show on HDMI';
+    function updateHdmi() {
+        var unplugged = hdmiPresent === false && !hdmiActive;
+        var waiting = hdmiActive === true && hdmiOnDevice === false;
+        hdmiToggle.checked = hdmiActive === true;
+        hdmiToggle.disabled = hdmiActive === null || hdmiBusy ||
+            (!hdmiPresent && !hdmiActive);
+        hdmiLabel.textContent = waiting ? 'Waiting for display'
+            : unplugged ? 'HDMI N/A' : 'Show on HDMI';
+        if (hdmiToggleWrap) {
+            hdmiToggleWrap.classList.toggle('how-toggle-disabled', hdmiToggle.disabled);
+            hdmiToggleWrap.title = waiting ? 'HDMI is enabled and waiting for a display' : unplugged
+                ? 'HDMI cable unplugged — connect a display to enable'
+                : 'On-device HDMI panel';
         }
         updateIdleHint();
     }
@@ -244,26 +254,6 @@
         btnSourceToggle.textContent = collapsed ? 'Configure' : 'Hide';
     }
 
-    function setHdmiPresent(present) {
-        var ok = present !== false;
-        if (hdmiToggle) {
-            hdmiToggle.disabled = !ok;
-        }
-        if (hdmiToggleWrap) {
-            hdmiToggleWrap.classList.toggle('how-toggle-disabled', !ok);
-            hdmiToggleWrap.title = ok
-                ? 'On-device HDMI panel'
-                : 'HDMI cable unplugged — connect a display to enable';
-        }
-        // Only force the checkbox off when the cable is truly gone. Software
-        // blanking (HDMI toggle OFF) must leave the control usable.
-        if (!ok) {
-            hdmiToggle.checked = false;
-            setHdmiLabel(false);
-        }
-        updateIdleHint();
-    }
-
     function clearStreamBlack() {
         pendingFrame = null;
         paintBusy = false;
@@ -320,11 +310,13 @@
                 meta.stream_width + '×' + meta.stream_height;
         }
         if (typeof meta.hdmi_present === 'boolean') {
-            setHdmiPresent(meta.hdmi_present);
+            hdmiPresent = meta.hdmi_present;
         }
-        if (typeof meta.hdmi === 'boolean' && meta.hdmi_present !== false) {
-            hdmiToggle.checked = meta.hdmi;
-            setHdmiLabel(meta.hdmi);
+        if (typeof meta.hdmi === 'boolean') {
+            hdmiOnDevice = meta.hdmi;
+        }
+        if (typeof meta.hdmi === 'boolean' || typeof meta.hdmi_present === 'boolean') {
+            updateHdmi();
         }
         if (typeof meta.stream === 'boolean') {
             streamToggle.checked = meta.stream;
@@ -1159,16 +1151,6 @@
     function applyDisplayStatus(d) {
         if (!d) return;
         updateMeta(d);
-        if (typeof d.hdmi_present === 'boolean') setHdmiPresent(d.hdmi_present);
-        if (typeof d.hdmi === 'boolean' && d.hdmi_present !== false) {
-            hdmiToggle.checked = d.hdmi;
-            setHdmiLabel(d.hdmi);
-        }
-        if (typeof d.stream === 'boolean') {
-            streamToggle.checked = d.stream;
-            setStreamLabel(d.stream);
-            if (!d.stream) clearStreamBlack();
-        }
         if (Object.prototype.hasOwnProperty.call(d, 'error')) {
             if (d.error) showError(d.error);
             else showError('');
@@ -1304,9 +1286,9 @@
         });
     }
 
-    function postJson(url, body) {
+    function postJson(url, body, method) {
         return fetch(url, {
-            method: 'POST',
+            method: method || 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
@@ -1325,16 +1307,18 @@
     }
 
     hdmiToggle.addEventListener('change', function () {
-        if (guestView) return;
-        if (hdmiToggle.disabled) return;
+        if (guestView || hdmiToggle.disabled) return;
         var enabled = hdmiToggle.checked;
-        setHdmiLabel(enabled);
-        postJson(api('/display/hdmi'), { enabled: enabled }).then(function (st) {
-            updateMeta(st);
-            if (st && st.error) showError(st.error);
-            else showError('');
+        hdmiBusy = true;
+        hdmiToggle.disabled = true;
+        var url = '/api/v1/manager/app/' + encodeURIComponent(appApi.appId) + '/display';
+        postJson(url, { enabled: enabled }, 'PUT').then(function (result) {
+            showError(result && result.error && result.error.message);
         }).catch(function () {
             showError('HDMI toggle failed');
+        }).finally(function () {
+            hdmiBusy = false;
+            updateHdmi();
         });
     });
 
@@ -1726,7 +1710,14 @@
         }
     }
 
-    setHdmiLabel(!!hdmiToggle.checked);
+    if (window.subscribeAppsStream) {
+        window.subscribeAppsStream(function (state) {
+            var app = state.apps && state.apps[appApi.appId];
+            hdmiActive = app ? app.display_active === true : null;
+            updateHdmi();
+        });
+    }
+    updateHdmi();
     setStreamLabel(!!streamToggle.checked);
     updateIdleHint();
     document.querySelectorAll('.how-source-mode-seg[data-lidar]').forEach(function (btn) {

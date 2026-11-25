@@ -7,7 +7,9 @@ import uuid
 from PIL import Image
 from playwright.sync_api import expect
 
-API = "/api/v1/app/hello-ouster-world"
+APP_ID = "hello-ouster-world"
+API = f"/api/v1/app/{APP_ID}"
+MANAGER = "/api/v1/manager"
 SOURCE_KEYS = (
     "source",
     "osf_path",

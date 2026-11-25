@@ -50,11 +50,11 @@ Choose **Local file** to play an OSF from `/srv/recordings`, import one from the
 
 ## Display
 
-HDMI and browser display can be enabled independently. A persistent Sway headless output keeps browser capture and backend discovery available without an attached monitor. The Ouster logo and source status appear while waiting for frames. Browser controls include source selection, recording, display settings, fullscreen, and the app console. Source and display settings collapse to status chips while a source is running; **Configure** reopens them. The console starts collapsed and disconnected; **Open** connects it. Mouse, keyboard, and Ctrl-C console input are forwarded to the visualization; the HDMI pointer is hidden.
+HDMI and browser display can be enabled independently. SimpleViz renders to a 1920×1080 headless Cage output. **Show on HDMI** starts or stops a separate display service that owns the DRM seat and drives HDMI through DRM/KMS. It tests the monitor’s preferred mode with hardware plane scaling, then uses a matching 1920×1080 mode if the driver rejects that configuration. The HDMI service scans out DMA-BUFs directly on supported hardware, with a shared-memory fallback. The browser has its own JPEG stream and frame-rate setting. Releasing or handing off the seat leaves browser playback and recordings running. The Ouster logo and source status appear when the viewer is waiting for source configuration. Browser controls include source selection, recording, display settings, fullscreen, and the app console. Source and display settings collapse to status chips while a source is running; **Configure** reopens them. The console starts collapsed and disconnected; **Open** connects it. Browser mouse, keyboard and Ctrl-C console input are forwarded to the visualization.
 
 The display fits its width and height to the available viewport while preserving the stream aspect ratio. The **?** button beside fullscreen opens a scrollable keybinding dialog; **Close** or Esc dismisses it, including in fullscreen. The camera button copies the current frame as a PNG at the actual stream resolution, without the web controls or resizing. Clipboard access requires a secure browser context (HTTPS or localhost). If unavailable or denied, the PNG is downloaded instead and a message explains why.
 
-Hover over the browser display to take control. Press **?** (**Shift+/**) to open the browser help dialog. Its smaller, grouped key list follows the loaded source: replay and advanced controls appear for recordings, sensor keys match the loaded sensor count, and object/zone controls require matching data. Exit, device screenshot, and disabled map/accumulation commands are blocked by the remote input bridge and omitted from browser help. A local USB keyboard still uses the SDK's original help and controls.
+Hover over the browser display to take control. Press **?** (**Shift+/**) to open the browser help dialog. Its smaller, grouped key list follows the loaded source: replay and advanced controls appear for recordings, sensor keys match the loaded sensor count, and object/zone controls require matching data. Exit, device screenshot, and disabled map/accumulation commands are blocked by the remote input bridge and omitted from browser help.
 
 The bindings below come from the Ouster SDK [viewer](https://github.com/ouster-lidar/ouster-sdk/blob/46b7bceee7995914e2f3f3facf4d78418335b2d7/python/src/ouster/sdk/viz/core.py) and [camera controls](https://github.com/ouster-lidar/ouster-sdk/blob/46b7bceee7995914e2f3f3facf4d78418335b2d7/ouster_viz/src/point_viz.cpp). Letters are unshifted unless stated; Shift reverses cycles where listed.
 
@@ -110,7 +110,7 @@ The bindings below come from the Ouster SDK [viewer](https://github.com/ouster-l
 
 Object and zone controls need matching source data. Accumulation and map controls are registered by the SDK, but this app uses the SDK defaults with accumulation and map collection disabled. Replay rate controls apply to recorded sources. The SDK help text labels range marker keys as `"`; its handlers use the unshifted apostrophe key, as listed above.
 
-On a local USB keyboard, Shift with mouse drag translates the camera and Esc exits the viewer. Browser pointer events currently do not forward modifiers; remote Esc is ignored by the bridge and can exit browser fullscreen. Some browser or operating system shortcuts may take priority over viewer keys.
+Browser pointer events currently do not forward modifiers. Esc is ignored by the input bridge and can exit browser fullscreen. Some browser or operating system shortcuts may take priority over viewer keys.
 
 ## Guest view
 
@@ -137,8 +137,9 @@ flowchart LR
     API -->|apply source and status| VIZ[Ouster SDK SimpleViz]
     OSF[OSF file] --> VIZ
     SENSOR[Ouster sensor] -->|UDP 7502 / 7503| VIZ
-    VIZ -->|Wayland| HDMI[HDMI display]
-    VIZ -->|capture stream| UI
+    VIZ -->|headless Wayland capture| API
+    VIZ -->|Wayland buffer sharing| HDMI[HDMI display service]
+    API -->|capture stream| UI
     VIZ -->|optional recording| REC[/srv/recordings]
 ```
 

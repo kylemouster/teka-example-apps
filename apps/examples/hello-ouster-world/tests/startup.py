@@ -14,13 +14,27 @@ sdk = ModuleType("ouster.sdk")
 sdk.open_source = mock.Mock()
 sdk.osf = mock.Mock()
 viz = ModuleType("ouster.sdk.viz")
-viz.SimpleViz = mock.Mock()
-bridge = ModuleType("viz_utils")
-bridge.TekaDisplayBridge = mock.Mock()
-bridge.PointCloudViz = mock.Mock()
-bridge.VizPid = mock.Mock()
-with mock.patch.dict(sys.modules, {"ouster": ModuleType("ouster"), "ouster.sdk": sdk,
-                                  "ouster.sdk.viz": viz, "viz_utils": bridge}):
+for name in ("Image", "Label", "PointViz", "SimpleViz", "WindowCtx"):
+    setattr(viz, name, mock.Mock())
+viz.core = ModuleType("ouster.sdk.viz.core")
+viz.core.add_default_controls = mock.Mock()
+viz.core.LidarFrameViz = type("LidarFrameViz", (), {})
+viz.core.LiveConsumer = type("LiveConsumer", (), {})
+viz.model = ModuleType("ouster.sdk.viz.model")
+viz.view_mode = ModuleType("ouster.sdk.viz.view_mode")
+viz.view_mode.ReflMode = type("ReflMode", (), {})
+pillow = ModuleType("PIL")
+pillow.Image = mock.Mock()
+with mock.patch.dict(sys.modules, {
+    "ouster": ModuleType("ouster"),
+    "ouster.sdk": sdk,
+    "ouster.sdk.viz": viz,
+    "ouster.sdk.viz.core": viz.core,
+    "ouster.sdk.viz.model": viz.model,
+    "ouster.sdk.viz.view_mode": viz.view_mode,
+    "numpy": ModuleType("numpy"),
+    "PIL": pillow,
+}):
     import viewer as world
 
 
@@ -73,7 +87,7 @@ class StartupTests(unittest.TestCase):
                       connection_error("Could not resolve host")):
             with self.subTest(error=error):
                 world._configure_sensor.side_effect = error
-                with mock.patch.object(world, "wait_for_source_config_change") as wait:
+                with mock.patch.object(world, "wait_for_source") as wait:
                     with self.assertRaises(world.SourceConfigChanged):
                         world.main({"source": "sensor", "sensor_hostname": "sensor"}, self.watch)
                 wait.assert_called_once_with(self.watch)
@@ -92,7 +106,7 @@ class StartupTests(unittest.TestCase):
     def test_apply_interrupts_wait_without_waiting_for_another_apply(self):
         world._configure_sensor.side_effect = connection_error()
         self.watch.reload_requested.side_effect = lambda: self.now > 0
-        with mock.patch.object(world, "wait_for_source_config_change") as wait:
+        with mock.patch.object(world, "wait_for_source") as wait:
             with self.assertRaises(world.SourceConfigChanged):
                 world.main({"source": "sensor", "sensor_hostname": "sensor"}, self.watch)
         wait.assert_not_called()

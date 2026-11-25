@@ -2,7 +2,7 @@
 
 import pytest
 
-from viewer import API
+from viewer import API, APP_ID, MANAGER
 
 # (method, path) for every route the backend serves.
 ROUTES = [
@@ -21,7 +21,6 @@ ROUTES = [
     ("GET", "/display/status"),
     ("GET", "/display/stream"),
     ("POST", "/display/stream-enabled"),
-    ("POST", "/display/hdmi"),
     ("POST", "/display/fps"),
     ("GET", "/osfs"),
     ("GET", "/osfs/imports"),
@@ -80,6 +79,11 @@ def test_signed_out_reaches_only_public_routes(signed_out, set_guest):
 def test_guest_reaches_only_essentials(signed_out, set_guest):
     set_guest(True)
     check(signed_out, GUEST)
+
+
+def test_signed_out_cannot_change_hdmi(signed_out, set_guest):
+    set_guest(True)
+    assert signed_out.put(f"{MANAGER}/app/{APP_ID}/display", data={"enabled": False}).status in DENIED
 
 
 def test_signed_in_reaches_every_route(editor):

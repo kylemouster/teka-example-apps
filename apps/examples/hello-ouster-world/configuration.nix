@@ -3,6 +3,7 @@
   envPrefix,
   extraBindPaths,
   extraEnvironment,
+  splitDisplay,
 }:
 {
   config,
@@ -16,7 +17,7 @@ let
     systemd = {
       environment = {
         "${envPrefix}_XDG_RUNTIME_DIR" = "/run/${name}";
-        "${envPrefix}_WAYLAND_DISPLAY" = "wayland-1";
+        "${envPrefix}_WAYLAND_DISPLAY" = if splitDisplay then "wayland-0" else "wayland-1";
         "${envPrefix}_CONSOLE_LOG" = "/run/${name}/console.log";
         SSL_CERT_FILE = "/etc/ssl/certs/ca-bundle.crt";
       }
@@ -60,6 +61,7 @@ in
         ];
         environment.RUST_LOG = "info";
         serviceConfig = {
+          EnvironmentFile = lib.mkIf splitDisplay "-/etc/teka/wlroots.env";
           PrivateDevices = false;
           SupplementaryGroups = "tty seat video render";
         };
@@ -68,16 +70,18 @@ in
   ];
 
   services.display = lib.mkMerge [
-    shared
+    (lib.mkIf (!splitDisplay) shared)
     {
       runtime.gpu = "wayland";
       systemd = {
-        description = "${name} display (Sway + SimpleViz)";
+        description = if splitDisplay then "${name} HDMI display" else "${name} display (Sway + SimpleViz)";
+        unitConfig.X-Teka-PortableDisplayOnly = lib.mkIf splitDisplay "yes";
         after = [
           config.services.main.unitName
           "seatd.service"
         ];
         requires = [ config.services.main.unitName ];
+        partOf = lib.optional splitDisplay config.services.main.unitName;
         wants = [ "seatd.service" ];
         wantedBy = [ "teka-apps.target" ];
         conflicts = [
@@ -91,5 +95,14 @@ in
         };
       };
     }
+    (lib.mkIf splitDisplay {
+      systemd.environment.LIBSEAT_BACKEND = "seatd";
+      systemd.serviceConfig = {
+        User = "root";
+        Restart = "on-failure";
+        RestartSec = 3;
+        BindReadOnlyPaths = teka.lib.wayland.hostEtcBindPaths ++ [ "/run/${name}" ];
+      };
+    })
   ];
 }
