@@ -32,6 +32,7 @@
 let
   name = teka.appId;
   display = teka.lib.wayland;
+  inherit (pkgs) tekaOverlay;
   inherit (pkgs.buildPackages) xterm-web;
   pythonSrc = lib.fileset.toSource {
     root = src;
@@ -49,7 +50,7 @@ let
 
   ouster-sdk = if useKioskGlfw then python3Packages.ouster-sdk-kiosk else python3Packages.ouster-sdk;
 
-  pythonEnv = python3Packages.python.withPackages (_: [
+  pythonEnv = tekaOverlay.python.withPackages (_: [
     ouster-sdk
   ]);
 
@@ -328,6 +329,12 @@ teka.lib.mkAppImage {
       };
 
   image = {
+    trimPackages = [
+      pythonEnv
+      tekaOverlay.numpy
+      tekaOverlay.libimagequant
+      tekaOverlay.isocodes
+    ];
     packages = [
       (pkgs.writeTextDir "srv/recordings/.keep" "")
       (pkgs.linkFarm "${name}-web" { "${teka.appDir}/web" = src + "/web"; })
