@@ -80,11 +80,13 @@
                                 <span class="mc-switch-track" aria-hidden="true"></span>
                                 <span id="record-enabled-label">Record</span>
                             </label>
-                            <input type="text" id="record-filename" class="mc-input how-record-filename" placeholder="hello-ouster-world-YYYYMMDD-HHMMSS.osf" autocomplete="off" spellcheck="false" disabled title="Basename under /srv/recordings/ (empty = auto)">
-                            <span class="how-record-duration" title="Recording duration in seconds">
-                                <input type="number" id="record-duration" class="mc-input" min="1" max="3600" step="1" value="120" disabled aria-label="Recording duration in seconds">
-                                <span class="how-record-duration-unit" aria-hidden="true">s</span>
-                            </span>
+                            <div class="how-record-fields">
+                                <input type="text" id="record-filename" class="mc-input how-record-filename" placeholder="hello-ouster-world-YYYYMMDD-HHMMSS.osf" autocomplete="off" spellcheck="false" disabled title="Basename under /srv/recordings/ (empty = auto)">
+                                <span class="how-record-duration" title="Recording duration in seconds">
+                                    <input type="number" id="record-duration" class="mc-input" min="1" max="3600" step="1" value="120" disabled aria-label="Recording duration in seconds">
+                                    <span class="how-record-duration-unit" aria-hidden="true">s</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
