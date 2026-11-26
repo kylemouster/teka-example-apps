@@ -266,7 +266,7 @@ def main(cfg: dict, config_watch: SourceConfigWatch) -> FrameSetSourceType:
             raise SourceConfigChanged
 
     if source_type is FrameSetSourceType.SENSOR:
-        src = open_source(target, do_not_reinitialize=True, no_auto_udp_dest=True, config_timeout=5)
+        src = open_source(target, do_not_reinitialize=True, no_auto_udp_dest=True)
     else:
         set_runtime_status("opening_osf", f"Opening {Path(target).name}")
         src = open_source(target)
