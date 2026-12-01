@@ -1,5 +1,10 @@
 # Teka SDK and Example Apps
 
+[![release](https://img.shields.io/github/v/release/ouster-lidar/teka-sdk)](https://github.com/ouster-lidar/teka-sdk/releases)
+[![downloads](https://img.shields.io/github/downloads/ouster-lidar/teka-sdk/total)](https://github.com/ouster-lidar/teka-sdk/releases)
+[![license](https://img.shields.io/github/license/ouster-lidar/teka-sdk)](LICENSE)
+[![guides](https://img.shields.io/badge/docs-guides-informational)](https://teka.docs.buildwithfern.com/)
+
 Develop apps with the Rust SDK and `teka` CLI, start from an example without cloning this repository, and deploy to a Teka device (for example a ZED Box).
 
 ## Start here
@@ -68,6 +73,11 @@ See the [installation guide](crates/teka-cli/README.md#install) for other instal
 | [Nix install and flake outputs](docs/nix.md) | Nix install and flake outputs                    |
 
 ## Rust SDK
+
+[![teka](https://img.shields.io/crates/v/teka?label=teka)](https://docs.rs/teka)
+[![teka docs](https://img.shields.io/docsrs/teka?label=teka%20docs)](https://docs.rs/teka)
+[![teka-cli](https://img.shields.io/crates/v/teka-cli?label=teka-cli)](https://docs.rs/teka-cli)
+[![teka-cli docs](https://img.shields.io/docsrs/teka-cli?label=teka-cli%20docs)](https://docs.rs/teka-cli)
 
 - [`teka`](crates/teka/README.md) provides app runtime integration and optional device-client and TPK APIs.
 - [`teka-cli`](crates/teka-cli/README.md) provides the `teka` development CLI.
