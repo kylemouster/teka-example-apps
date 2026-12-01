@@ -11,6 +11,7 @@ teka.lib.mkAppImage {
       after = [ "network.target" ];
       wants = [ "network.target" ];
       environment.TEKA_HELLO_PUB_APP_ID = "hello-pub";
+      environment.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
       serviceConfig = {
         ProtectSystem = false;
         ProtectHome = false;
