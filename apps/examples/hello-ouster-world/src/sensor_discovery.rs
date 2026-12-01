@@ -442,7 +442,7 @@ pub fn roster_stream_url(list_url: &str) -> Option<String> {
 
 pub fn parse_snapshot(text: &str) -> Result<Option<Vec<SensorCandidate>>, String> {
     let message: Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
-    if message.get("type").and_then(Value::as_str) != Some("snapshot") {
+    if message.get("type").and_then(Value::as_str) != Some("SNAPSHOT") {
         return Ok(None);
     }
     let devices = message
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn snapshot_replaces_and_deduplicates_candidates_by_sensor_identity() {
-        let json = r#"{"type":"snapshot","data":{"devices":[
+        let json = r#"{"type":"SNAPSHOT","data":{"devices":[
             {"hostname":"os-1.local","addresses":["10.0.0.5"],"serial":"S-1","model":"OS-1","firmware":"3.1","status":"online"},
             {"hostname":"os-1.local","addresses":["10.0.0.4"],"serial":"S-1","model":"OS-1","firmware":"3.1","status":"online"},
             {"hostname":"stale.local","addresses":["10.0.0.8"],"serial":"S-2","status":"offline"},
@@ -706,13 +706,13 @@ mod tests {
 
     #[test]
     fn sensor_target_prefers_ipv4_and_preserves_scoped_ipv6() {
-        let json = r#"{"type":"snapshot","data":{"devices":[
+        let json = r#"{"type":"SNAPSHOT","data":{"devices":[
             {"hostname":"os-1.local","addresses":["fe80::5%eth0","192.0.2.5"],"serial":"S-1","status":"online"}
         ]}}"#;
         let candidates = parse_snapshot(json).unwrap().unwrap();
         assert_eq!(candidates[0].target, "192.0.2.5");
 
-        let json = r#"{"type":"snapshot","data":{"devices":[
+        let json = r#"{"type":"SNAPSHOT","data":{"devices":[
             {"hostname":"os-1.local","addresses":["fe80::5%eth0"],"serial":"S-1","status":"online"}
         ]}}"#;
         let candidates = parse_snapshot(json).unwrap().unwrap();
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn udp_dest_host_matching_local_route_marks_targets_this_device() {
-        let json = r#"{"type":"snapshot","data":{"devices":[
+        let json = r#"{"type":"SNAPSHOT","data":{"devices":[
             {"hostname":"a.local","addresses":["127.0.0.1"],"serial":"S-1","status":"online","udp_dest":{"host":"127.0.0.1"}},
             {"hostname":"b.local","addresses":["127.0.0.1"],"serial":"S-2","status":"online","udp_dest":{"host":"192.0.2.77"}},
             {"hostname":"c.local","addresses":["127.0.0.1"],"serial":"S-3","status":"online","udp_dest":{"host":"@auto"}},

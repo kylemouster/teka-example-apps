@@ -1134,10 +1134,10 @@
 
     function applyUiState(msg) {
         if (!msg) return;
-        var t = String(msg.type || '').toLowerCase();
-        if (t === 'heartbeat') return;
-        if (t !== 'snapshot' && t !== 'delta') return;
-        var data = t === 'snapshot' ? msg.data : msg.patch;
+        var t = msg.type != null ? String(msg.type) : '';
+        if (t === 'HEARTBEAT') return;
+        if (t !== 'SNAPSHOT' && t !== 'DELTA') return;
+        var data = t === 'SNAPSHOT' ? msg.data : msg.patch;
         if (!data) return;
         if (data.source) applyPersistedSource(data.source);
         if (data.runtime) applySourceRuntime(data.runtime);

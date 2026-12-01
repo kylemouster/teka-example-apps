@@ -302,7 +302,7 @@
     });
 
     window.appWs(appId, '/feed/stream', function (d) {
-        if (!d || String(d.type).toLowerCase() !== 'snapshot') return;
+        if (!d || d.type !== 'SNAPSHOT') return;
         applySnapshot(d.data);
     }, { reconnectDelay: 2000 });
 

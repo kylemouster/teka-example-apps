@@ -143,7 +143,7 @@ On connect and whenever the mirrored feed or connection status changes:
 
 ```json
 {
-  "type": "snapshot",
+  "type": "SNAPSHOT",
   "data": {
     "events": [ /* … */ ],
     "status": { /* Status */ }

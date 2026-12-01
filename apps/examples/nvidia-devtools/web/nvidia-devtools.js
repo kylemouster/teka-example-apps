@@ -723,7 +723,7 @@
         }
 
         window.appWs(appId, '/tegrastats/stream', function (d) {
-            if (!d || String(d.type).toLowerCase() !== 'snapshot' || !d.data) {
+            if (!d || d.type !== 'SNAPSHOT' || !d.data) {
                 return;
             }
             var payload = d.data;

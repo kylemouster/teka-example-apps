@@ -97,7 +97,7 @@ Resource live picture (lock 9a style). On connect and on every publish:
 
 ```json
 {
-  "type": "snapshot",
+  "type": "SNAPSHOT",
   "data": {
     "events": [ /* newest first, up to 10 */ ],
     "state": { /* State */ }

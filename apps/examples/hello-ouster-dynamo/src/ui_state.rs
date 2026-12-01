@@ -43,7 +43,7 @@ impl UiStateStream {
         drop(cache);
         if let Some(patch) = patch {
             if patch.as_object().is_some_and(|o| !o.is_empty()) {
-                let msg = json!({ "type": "delta", "patch": patch }).to_string();
+                let msg = json!({ "type": "DELTA", "patch": patch }).to_string();
                 let _ = self.tx.send(msg);
             }
         }
@@ -51,7 +51,7 @@ impl UiStateStream {
 }
 
 pub fn snapshot_message(data: &Value) -> String {
-    json!({ "type": "snapshot", "data": data }).to_string()
+    json!({ "type": "SNAPSHOT", "data": data }).to_string()
 }
 
 pub fn build_ui_state(state: &AppState) -> Value {

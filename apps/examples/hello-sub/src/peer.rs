@@ -276,7 +276,7 @@ fn handle_text(store: &FeedStore, publisher_url: &str, text: &str) {
     let Ok(env) = serde_json::from_str::<SnapshotEnvelope>(text) else {
         return;
     };
-    if !env.frame_type.eq_ignore_ascii_case("snapshot") {
+    if env.frame_type != "SNAPSHOT" {
         return;
     }
     let Some(data) = env.data else {
