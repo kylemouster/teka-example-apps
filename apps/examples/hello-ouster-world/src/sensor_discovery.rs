@@ -720,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn roster_timestamps_accept_mission_control_unix_strings() {
+    fn roster_timestamps_accept_epoch_and_rfc3339() {
         for last_seen in [
             serde_json::json!(0),
             serde_json::json!("0"),
