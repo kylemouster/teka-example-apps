@@ -10,6 +10,10 @@ teka app deploy hello-ouster-world
 
 Open `http://HOST/app/hello-ouster-world` to control the display. The measured Ouster viewer image sizes are listed in [`apps/specs/erofs-ddi.md`](https://github.com/ouster-lidar/teka-sdk/blob/main/apps/specs/erofs-ddi.md).
 
+Cargo and Nix use the `teka` crate revision in `Cargo.lock`. Run `cargo update -p teka` to pick up changes from the public SDK `main` branch. To use a published release, remove the Cargo patch, set the version requirement, and run the same update command.
+
+Use `nix build --override-input teka-sdk /path/to/teka-sdk` to test changes to the Nix SDK. To test changes to the Rust crate, point the Cargo patch at your SDK branch and update `Cargo.lock`.
+
 ## Device tests
 
 From the app flake directory, build, deploy and test on a Teka device:
