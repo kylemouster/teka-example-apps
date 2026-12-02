@@ -2,7 +2,7 @@
 
 let
   inherit (sdk.inputs.nixpkgs) lib;
-  catalog = import ./examples { inherit lib; };
+  catalog = import ./examples;
   builds = sdk.lib.mkAppOutputs {
     self = sdk;
     apps = catalog.apps;
