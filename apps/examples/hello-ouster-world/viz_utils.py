@@ -128,7 +128,7 @@ def dom_to_glfw_key(code: str, key: str) -> Optional[int]:
 
 
 class StreamTarget:
-    """Reads whether Mission Control still wants frames from the viz.
+    """Reads the current rendering and streaming settings.
 
     Rust writes ``stream_target.json`` with active/need_render, stream size,
     and max framerate.
