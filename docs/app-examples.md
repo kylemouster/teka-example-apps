@@ -4,7 +4,7 @@ The starter examples are the quickest way to see what TekaOS can do. Deploy one,
 
 ## Deploy an example
 
-Install teka and select your box once. See [Set Up a Development Host](../03_tekaos/02_set-up-a-development-host/00_README.md). Then initialize an example and deploy it:
+Install teka and select your box once. See [Set Up a Development Host](https://teka.docs.buildwithfern.com/teka-os/get-started/set-up-a-development-host/development-host). Then initialize an example and deploy it:
 
 ```bash
 teka app init my-app --example hello-ouster-world
@@ -16,7 +16,7 @@ Then build and deploy it from the new folder:
 cd my-app && teka app deploy
 ```
 
-Run `teka app list --examples` to see the examples. Every example folder is a complete project with its own `flake.nix`. Learn more about the [Teka CLI](../03_tekaos/03_teka-cli.md).
+Run `teka app list --examples` to see the examples. Every example folder is a complete project with its own `flake.nix`. Learn more about the [Teka CLI](https://teka.docs.buildwithfern.com/teka-os/get-started/teka-cli).
 
 ## Main examples
 
@@ -27,7 +27,7 @@ Run `teka app list --examples` to see the examples. Every example folder is a co
 | `hello-webui` | A static web page with simulated graphs. No sensor and no backend. |
 | `hello-gpio` | Turns GPIO lines on and off once a second. |
 
-The teka-sdk repository has more examples under `apps/examples/`, such as hello-http and resource-monitor. Build them from the repository root with `teka app deploy NAME`.
+This repository has more examples under [`apps/examples/`](../apps/examples/), such as hello-http and hello-llm. Build them from the repository root with `teka app deploy NAME`.
 
 ## `hello-world`
 

@@ -22,7 +22,7 @@ From the app flake directory, build, deploy and test on a Teka device:
 nix run .#test -- --host "$HOST"
 ```
 
-The [`tests/`](tests/) runner uses the app's locked SDK for its CLI, Python, pytest, Playwright, and Chromium. Set `TEKA_PASSWORD` when the device requires login. From the SDK checkout root, run `nix run ./apps/examples/hello-ouster-world#test --override-input teka-sdk . -- --host "$HOST" --apps-flake .`.
+The [`tests/`](tests/) runner uses the app's locked SDK for its CLI, Python, pytest, Playwright, and Chromium. Set `TEKA_PASSWORD` when the device requires login. From the repository root, run `nix run ./apps/examples/hello-ouster-world#test -- --host "$HOST" --apps-flake .`. Add `--override-input teka-sdk /path/to/teka-sdk` before `--` to test against a local SDK checkout.
 
 Device tests cover:
 

@@ -1,11 +1,11 @@
 {
-  sdk,
+  teka-sdk,
   system,
   example,
 }:
 
 let
-  pkgs = sdk.inputs.nixpkgs.legacyPackages.${system};
+  pkgs = teka-sdk.inputs.nixpkgs.legacyPackages.${system};
   program = pkgs.callPackage (example.source + "/package.nix") {
     teka = {
       appId = "renamed-hello";

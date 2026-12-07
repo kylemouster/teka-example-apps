@@ -1,0 +1,191 @@
+{
+  "nodes": {
+    "crane": {
+      "locked": {
+        "lastModified": 1794962885,
+        "narHash": "sha256-zrweT2tXbcWiJMACOhOr2eYFJKVa6g59ouRaZ3BS5Do=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "95e62def851e9d650f0eab63cb4f59a3306e20bd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "ref": "master",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "cuda-legacy": {
+      "inputs": {
+        "flake-parts": [
+          "jetpack",
+          "cuda-legacy"
+        ],
+        "nixpkgs": [
+          "jetpack",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1779836515,
+        "narHash": "sha256-X/AwJZeTjxetRM7JG2BXeffKa1PIg/uo8AP5TX/+kb0=",
+        "owner": "nixos-cuda",
+        "repo": "cuda-legacy",
+        "rev": "baf22622e1114bb36412e5cebe2303f302edb882",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos-cuda",
+        "repo": "cuda-legacy",
+        "type": "github"
+      }
+    },
+    "cuda-legacy_2": {
+      "inputs": {
+        "flake-parts": [
+          "teka-sdk",
+          "jetpack",
+          "cuda-legacy"
+        ],
+        "nixpkgs": [
+          "teka-sdk",
+          "jetpack",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1779836515,
+        "narHash": "sha256-X/AwJZeTjxetRM7JG2BXeffKa1PIg/uo8AP5TX/+kb0=",
+        "owner": "nixos-cuda",
+        "repo": "cuda-legacy",
+        "rev": "baf22622e1114bb36412e5cebe2303f302edb882",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos-cuda",
+        "repo": "cuda-legacy",
+        "type": "github"
+      }
+    },
+    "jetpack": {
+      "inputs": {
+        "cuda-legacy": "cuda-legacy",
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1796402766,
+        "narHash": "sha256-2nB+tYCNb+ASc5DQZSyvb5quUU4Pfcc9ixMdjk+WH+g=",
+        "owner": "anduril",
+        "repo": "jetpack-nixos",
+        "rev": "a39eb66264416096e3c31181210c9c6466a74768",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anduril",
+        "repo": "jetpack-nixos",
+        "type": "github"
+      }
+    },
+    "jetpack_2": {
+      "inputs": {
+        "cuda-legacy": "cuda-legacy_2",
+        "nixpkgs": [
+          "teka-sdk",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796059771,
+        "narHash": "sha256-R3QlNA9WtKz9QLX3tYzXkuQMe8gp2WzKnd0E7uqeCtY=",
+        "owner": "anduril",
+        "repo": "jetpack-nixos",
+        "rev": "83798fce7d3a9175b4bf8c7bc63d23e75acaebcd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anduril",
+        "repo": "jetpack-nixos",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1782535326,
+        "narHash": "sha256-ZeRxu4yn6shd3SNF5ZUQb4r7BaVo1zBKMjRhfoNSBmw=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "714a5f8c4ead6b31148d829288440ed033ccc041",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1796020869,
+        "narHash": "sha256-jUnXp3BS27F5TjsJ9xoY1wd+FWLFX8XU2AI+4c2gSBo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "7687e73ff4391c39d61e37f5628756e47bfb0cdf",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "jetpack": "jetpack",
+        "teka-sdk": "teka-sdk"
+      }
+    },
+    "rustsecAdvisoryDb": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796144904,
+        "narHash": "sha256-IlOU6cZNCspGciP4bTEWsks8NDzlJBuT0CZw7dirQ0k=",
+        "owner": "RustSec",
+        "repo": "advisory-db",
+        "rev": "8b46c1ad6c00f8bf237b4b12a64652364eb3b2e8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "RustSec",
+        "repo": "advisory-db",
+        "type": "github"
+      }
+    },
+    "teka-sdk": {
+      "inputs": {
+        "crane": "crane",
+        "jetpack": "jetpack_2",
+        "nixpkgs": "nixpkgs_2",
+        "rustsecAdvisoryDb": "rustsecAdvisoryDb"
+      },
+      "locked": {
+        "lastModified": 1796343396,
+        "narHash": "sha256-9cHdJSA7jB9fYyRpWAkGRs7jcg1Ghf28QsEmMIURaYM=",
+        "owner": "ouster-lidar",
+        "repo": "teka-sdk",
+        "rev": "200ad60e779d874b6c1a70fb2d388f323170fb58",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ouster-lidar",
+        "ref": "main",
+        "repo": "teka-sdk",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
