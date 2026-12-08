@@ -1,14 +1,16 @@
 {
   self,
   teka-sdk,
+  nixpkgs-unstable,
   jetpack,
 }:
 
 let
-  inherit (teka-sdk.inputs.nixpkgs) lib;
+  inherit (nixpkgs-unstable) lib;
   catalog = import ./examples;
   builds = teka-sdk.lib.mkAppOutputs {
     inherit self;
+    nixpkgs = nixpkgs-unstable;
     apps = catalog.apps;
     overlays = [
       jetpack.overlays.default
@@ -22,11 +24,11 @@ in
 {
   inherit (builds) packages teka;
   inherit (catalog) templates;
-  checks = lib.recursiveUpdate builds.checks (import ./tests { inherit self teka-sdk; });
+  checks = lib.recursiveUpdate builds.checks (import ./tests { inherit self teka-sdk nixpkgs-unstable; });
   apps = lib.genAttrs (lib.attrNames teka-sdk.packages) (
     system:
     let
-      pkgs = teka-sdk.inputs.nixpkgs.legacyPackages.${system};
+      pkgs = nixpkgs-unstable.legacyPackages.${system};
     in
     {
       update-cargo-lock = {

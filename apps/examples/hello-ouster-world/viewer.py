@@ -93,7 +93,7 @@ def _configure_sensor(hostname: str) -> None:
     from ouster.sdk import core, sensor
 
     active = sensor.get_config(hostname, active=True)
-    config = core.SensorConfig()
+    config = core.LidarConfig()
     config.udp_port_lidar = 7502
     config.udp_port_imu = 7503
     config.azimuth_window = (0, 360000)

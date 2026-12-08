@@ -1,11 +1,11 @@
 {
-  teka-sdk,
+  nixpkgs-unstable,
   system,
   example,
 }:
 
 let
-  pkgs = teka-sdk.inputs.nixpkgs.legacyPackages.${system};
+  pkgs = nixpkgs-unstable.legacyPackages.${system};
   program = pkgs.callPackage (example.source + "/package.nix") {
     teka = {
       appId = "renamed-hello";

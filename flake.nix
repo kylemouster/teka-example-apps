@@ -2,18 +2,25 @@
   description = "Teka example apps";
 
   inputs = {
-    teka-sdk.url = "github:ouster-lidar/teka-sdk/main";
     jetpack.url = "github:anduril/jetpack-nixos";
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    teka-sdk.url = "github:ouster-lidar/teka-sdk/main";
   };
 
   outputs =
     {
       self,
       teka-sdk,
+      nixpkgs-unstable,
       jetpack,
     }:
     let
-      examples = import ./apps { inherit self teka-sdk jetpack; };
+      examples = import ./apps { inherit
+          self
+          teka-sdk
+          nixpkgs-unstable
+          jetpack
+          ; };
     in
     {
       inherit (examples)

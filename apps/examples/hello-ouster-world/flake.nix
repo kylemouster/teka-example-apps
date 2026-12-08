@@ -1,12 +1,21 @@
 {
   description = "hello-ouster-world Teka app";
 
-  inputs.teka-sdk.url = "github:ouster-lidar/teka-sdk/main";
+  inputs = {
+    teka-sdk.url = "github:ouster-lidar/teka-sdk/main";
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  };
 
   outputs =
-    { self, teka-sdk, ... }:
+    {
+      self,
+      teka-sdk,
+      nixpkgs-unstable,
+      ...
+    }:
     teka-sdk.lib.mkAppOutputs {
       inherit self;
+      nixpkgs = nixpkgs-unstable;
       apps = [
         {
           package = ./package.nix;
@@ -18,7 +27,7 @@
       apps = builtins.mapAttrs (
         system: _:
         let
-          pkgs = teka-sdk.inputs.nixpkgs.legacyPackages.${system};
+          pkgs = nixpkgs-unstable.legacyPackages.${system};
         in
         {
           test = {

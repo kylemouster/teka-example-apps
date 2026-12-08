@@ -1,12 +1,16 @@
-{ self, teka-sdk }:
+{
+  self,
+  teka-sdk,
+  nixpkgs-unstable,
+}:
 
 let
-  inherit (teka-sdk.inputs.nixpkgs) lib;
+  inherit (nixpkgs-unstable) lib;
 in
 lib.genAttrs (lib.attrNames teka-sdk.packages) (
   system:
   let
-    pkgs = teka-sdk.inputs.nixpkgs.legacyPackages.${system};
+    pkgs = nixpkgs-unstable.legacyPackages.${system};
   in
   lib.optionalAttrs (lib.hasSuffix "-linux" system) (
     {
@@ -16,7 +20,7 @@ lib.genAttrs (lib.attrNames teka-sdk.packages) (
       '';
     }
     // import ./hello-world.nix {
-      inherit teka-sdk system;
+      inherit nixpkgs-unstable system;
       example = import ./example.nix {
         inherit self teka-sdk;
         name = "hello-world";

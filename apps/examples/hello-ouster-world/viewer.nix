@@ -50,8 +50,12 @@ let
 
   ouster-sdk = if useKioskGlfw then python3Packages.ouster-sdk-kiosk else python3Packages.ouster-sdk;
 
-  pythonEnv = tekaOverlay.python.withPackages (_: [
+  # Declare what the Python sources import directly; don't rely on
+  # ouster-sdk's transitive dependencies (2.0.0 dropped Pillow).
+  pythonEnv = tekaOverlay.python.withPackages (ps: [
     ouster-sdk
+    ps.numpy
+    ps.pillow
   ]);
 
   # The software fallback only needs jpegenc from gst-plugins-good.
