@@ -1649,8 +1649,8 @@ dependencies = [
 
 [[package]]
 name = "teka"
-version = "0.1.0"
-source = "git+https://github.com/ouster-lidar/teka-sdk?branch=main#1914a73b9f10b83fba5934063138dde6684859bd"
+version = "0.2.1"
+source = "git+https://github.com/ouster-lidar/teka-sdk?branch=main#215b85ae699779a3bcc9d76bb578b10fe72716c3"
 dependencies = [
  "axum",
  "libc",
