@@ -12,7 +12,7 @@ name = "hello-pub"
 path = "src/main.rs"
 
 [dependencies]
-teka = "0.1.0"
+teka = "0.2.1"
 axum = { version = "0.8", features = ["json", "ws"] }
 tower-http = { version = "0.6", features = ["cors"] }
 serde = { version = "1", features = ["derive"] }
