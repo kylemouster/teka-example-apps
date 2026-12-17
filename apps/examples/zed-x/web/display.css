@@ -1,0 +1,271 @@
+/* Mirrors hello-ouster-world: source block, then feeds on black with overlaid chips. */
+
+.hz-card [hidden],
+.hz-card .mc-alert:empty {
+    display: none;
+}
+
+.hz-source.iface-block {
+    padding: 0.55rem 0.75rem 0.65rem;
+}
+
+.hz-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #5a6a7a;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.hz-heading {
+    margin-bottom: 0.45rem;
+}
+
+.hz-collapsed .hz-heading,
+.hz-collapsed #zed-apply,
+.hz-collapsed .hz-fields {
+    display: none;
+}
+
+.hz-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    margin-top: 0.55rem;
+}
+
+.hz-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+}
+
+.hz-cameras {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    gap: 0.65rem;
+}
+
+.hz-camera {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #1e293b;
+    border-radius: 0.4rem;
+}
+
+.hz-camera-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.25rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #e2e8f0;
+}
+
+.hz-switches {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
+.hz-camera .hz-note {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #94a3b8;
+}
+
+.hz-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.hz-mode {
+    flex: 1 1 12rem;
+    max-width: 16rem;
+    margin-left: auto;
+}
+
+.hz-duration {
+    position: relative;
+}
+
+#zed-duration {
+    width: 5.5rem;
+    padding-right: 1.5rem;
+    appearance: textfield;
+}
+
+#zed-duration::-webkit-inner-spin-button,
+#zed-duration::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.hz-unit {
+    position: absolute;
+    top: 50%;
+    right: 0.6rem;
+    transform: translateY(-50%);
+    pointer-events: none;
+    font-size: 0.8rem;
+    color: #94a3b8;
+}
+
+.hz-live,
+.hz-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.hz-hud-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.hz-hud-row .hz-hud-btn {
+    margin-left: auto;
+}
+
+.hz-feeds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+}
+
+.hz-feed:only-child {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 48rem) {
+    .hz-feeds {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.hz-feed {
+    position: relative;
+    margin: 0;
+    background: #000;
+    border-radius: 0.5rem;
+    box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.12), 0 18px 48px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+}
+
+.hz-feed video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: contain;
+}
+
+.hz-hud {
+    position: absolute;
+    inset: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.6rem;
+    line-height: 1.2;
+    pointer-events: none;
+}
+
+.hz-hud-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.hz-hud-chip,
+.hz-hud-btn {
+    background: rgba(2, 6, 23, 0.6);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    backdrop-filter: blur(6px);
+    color: #cbd5e1;
+}
+
+.hz-hud-chip {
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The HUD lets clicks through to the video, except to chips that explain themselves. */
+.hz-hud-chip[title] {
+    pointer-events: auto;
+    cursor: help;
+}
+
+.hz-hud-chip:empty {
+    display: none;
+}
+
+.hz-hud-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.4rem;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.hz-hud-btn:hover,
+.hz-hud-btn:focus-visible {
+    color: #fff;
+    border-color: #38bdf8;
+}
+
+.hz-live:fullscreen,
+.hz-group:fullscreen {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+    background: #000;
+}
+
+/* Fullscreen shares the viewport between cameras, then sensors, instead of scrolling. */
+.hz-live:fullscreen :is(.hz-groups, .hz-group),
+.hz-group:fullscreen .hz-feeds,
+.hz-live:fullscreen .hz-feeds {
+    flex: 1;
+    min-height: 0;
+}
+
+.hz-live:fullscreen .hz-group {
+    display: flex;
+    flex-direction: column;
+}
+
+:is(.hz-live, .hz-group):fullscreen .hz-feeds {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+:is(.hz-live, .hz-group):fullscreen .hz-feed {
+    min-height: 0;
+}
+
+:is(.hz-live, .hz-group):fullscreen .hz-feed video,
+.hz-feed:fullscreen video {
+    height: 100%;
+    aspect-ratio: auto;
+}
+
+.hz-feed:fullscreen {
+    border-radius: 0;
+    box-shadow: none;
+}

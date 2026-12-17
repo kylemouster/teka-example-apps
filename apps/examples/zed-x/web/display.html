@@ -1,0 +1,93 @@
+<h2 id="zed-title">ZED X</h2>
+<p>View and record live video from GMSL2 cameras.</p>
+
+<section id="zed-root" class="stat-card hz-card" aria-labelledby="zed-title">
+    <div id="zed-source" class="iface-block hz-source">
+        <div class="hz-heading hz-title">Source</div>
+        <div class="iface-block-header">
+            <div class="iface-block-row-left">
+                <span id="zed-chips" class="iface-block-chips" role="status"></span>
+            </div>
+            <div class="iface-block-actions">
+                <button type="button" id="zed-fullscreen" class="hz-hud-btn" title="Fullscreen (Esc to exit)" aria-label="All feeds fullscreen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <div class="btn-group">
+                    <button type="button" id="zed-toggle" class="btn btn-secondary btn-small" aria-expanded="true" aria-controls="zed-settings">Hide</button>
+                    <button type="button" id="zed-stop" class="btn btn-stop btn-small" disabled>Stop</button>
+                    <button type="button" id="zed-apply" class="btn btn-primary btn-small" disabled>Apply</button>
+                </div>
+            </div>
+        </div>
+        <div id="zed-settings" class="hz-fields">
+            <div id="zed-cameras" class="hz-cameras"></div>
+            <template id="zed-camera-template">
+                <fieldset class="hz-camera">
+                    <legend class="hz-camera-head">
+                        <span class="hz-camera-name"></span>
+                        <span class="iface-block-chips"></span>
+                    </legend>
+                    <div class="hz-row">
+                        <span class="hz-switches"></span>
+                        <select class="mc-input mc-select hz-mode" aria-label="Capture mode"></select>
+                    </div>
+                    <p class="hz-note"></p>
+                </fieldset>
+            </template>
+            <template id="zed-sensor-template">
+                <label class="mc-switch">
+                    <input type="checkbox" class="mc-switch-cb">
+                    <span class="mc-switch-track" aria-hidden="true"></span>
+                    <span></span>
+                </label>
+            </template>
+        </div>
+    </div>
+    <div id="zed-error" class="mc-alert" role="alert"></div>
+    <div id="zed-media-error" class="mc-alert" role="alert"></div>
+    <section id="zed-live" class="hz-live" aria-label="Live feeds" hidden>
+        <div id="zed-groups" class="hz-groups"></div>
+        <template id="zed-group-template">
+            <div class="hz-group">
+                <div class="hz-hud-row">
+                    <span class="hz-title"></span>
+                    <span class="hz-hud-chip" title="Capture mode"></span>
+                    <span class="hz-hud-chip" title="Received by this browser / encoded on the appliance"></span>
+                    <button type="button" class="hz-hud-btn" title="Fullscreen (Esc to exit)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                </div>
+                <div class="hz-feeds"></div>
+            </div>
+        </template>
+        <template id="zed-feed-template">
+            <figure class="hz-feed">
+                <video muted autoplay playsinline disablepictureinpicture></video>
+                <figcaption class="hz-hud">
+                    <span class="hz-hud-info">
+                        <strong class="hz-hud-chip"></strong>
+                        <span class="hz-hud-chip"></span>
+                        <span class="hz-hud-chip"></span>
+                        <span class="hz-hud-chip" title="Shown in this browser / captured on the appliance"></span>
+                        <span class="hz-hud-chip" title="Received by this browser / encoded on the appliance"></span>
+                    </span>
+                    <button type="button" class="hz-hud-btn" title="Fullscreen (Esc to exit)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                </figcaption>
+            </figure>
+        </template>
+    </section>
+    <section id="zed-recording" class="iface-block hz-source" aria-label="Recording" hidden>
+        <div class="iface-block-header">
+            <div class="iface-block-row-left">
+                <div class="hz-title">Recording</div>
+                <span id="zed-record-status" class="iface-block-chips" role="status"></span>
+            </div>
+            <div class="iface-block-actions">
+                <div class="btn-group">
+                    <span class="hz-duration" title="Recording duration in seconds">
+                        <input id="zed-duration" class="mc-input" type="number" min="10" max="60" step="1" value="10" required aria-label="Recording duration in seconds">
+                        <span class="hz-unit" aria-hidden="true">s</span>
+                    </span>
+                    <a id="zed-download" class="btn btn-secondary btn-small" download hidden>Download MKV</a>
+                    <button type="button" id="zed-record" class="btn btn-primary btn-small">Record</button>
+                </div>
+            </div>
+        </div>
+    </section>
+</section>
